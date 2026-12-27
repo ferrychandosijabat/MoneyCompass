@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { QuickEntrySheet } from "./components/QuickEntrySheet";
+import { processReceiptImageFile } from "./lib/receiptOcr";
 import {
   AccountItem,
   apiFetch,
@@ -175,6 +176,7 @@ function AppShell() {
   const [quickOcrBusy, setQuickOcrBusy] = useState(false);
   const [quickOcrToast, setQuickOcrToast] = useState<string | null>(null);
   const quickCamRef = useRef<HTMLInputElement | null>(null);
+  const quickGalleryRef = useRef<HTMLInputElement | null>(null);
 
   const countPendingItems = () => {
     try {
@@ -364,17 +366,13 @@ function AppShell() {
   const handleMobileQuickCamera = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     setQuickOcrBusy(true);
-    setQuickOcrToast("Memproses foto struk secara lokal...");
+    setQuickOcrToast("Memproses foto struk...");
     try {
-      const fd = new FormData();
-      fd.append("file", files[0]);
-      fd.append("default_wallet", getLastWallet("BCA"));
-      fd.append("save_archive", "false");
-
-      const res = await apiFetch<{
-        items: StagingRow[];
-        telemetry: { filename: string; engine: string; elapsed_ms: number };
-      }>("/api/ingest/ocr", { method: "POST", body: fd });
+      const res = await processReceiptImageFile(
+        files[0],
+        getLastWallet("BCA"),
+        false
+      );
 
       let existingRows: StagingRow[] = [];
       let existingSummaries: string[] = [];
@@ -407,6 +405,7 @@ function AppShell() {
     } finally {
       setQuickOcrBusy(false);
       if (quickCamRef.current) quickCamRef.current.value = "";
+      if (quickGalleryRef.current) quickGalleryRef.current.value = "";
     }
   };
 
@@ -473,9 +472,17 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Hidden Quick Receipt / Gallery input for Mobile */}
+      {/* Hidden Quick Receipt Camera & Gallery inputs for Mobile */}
       <input
         ref={quickCamRef}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        onChange={(e) => handleMobileQuickCamera(e.target.files)}
+        className="hidden"
+      />
+      <input
+        ref={quickGalleryRef}
         type="file"
         accept="image/*"
         onChange={(e) => handleMobileQuickCamera(e.target.files)}
@@ -852,6 +859,7 @@ function AppShell() {
           setQuickDefaultDate(undefined);
         }}
         onOpenCamera={() => quickCamRef.current?.click()}
+        onOpenGallery={() => quickGalleryRef.current?.click()}
         onSuccess={(notice) => {
           setSyncNotice(notice);
           setTimeout(() => setSyncNotice(null), 3500);

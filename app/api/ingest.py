@@ -11,7 +11,7 @@ from pydantic import BaseModel
 from app.core.deduplicator import annotate_staging_rows
 from app.database import DEFAULT_UPLOADS_DIR, insert_transactions
 from app.parsers.csv_handler import parse_csv_content, parse_csv_datetime
-from app.parsers.ocr_engine import parse_receipt_image
+from app.parsers.ocr_engine import parse_receipt_image, parse_receipt_text
 from app.parsers.pdf_parser import parse_pdf_statement
 
 REFERENCE_CSV_PATH = Path("CSV_2026_12_18_09_00_15.csv")
@@ -34,6 +34,35 @@ class StagingCommitRow(BaseModel):
 class StagingCommitRequest(BaseModel):
     rows: list[StagingCommitRow]
     source_type: str = "staging"
+
+
+class OcrTextPayload(BaseModel):
+    raw_text: str
+    filename: str = "mobile_receipt.jpg"
+    default_wallet: str = "BCA"
+    elapsed_ms: int = 0
+
+
+@router.post("/ocr-text")
+async def ingest_ocr_text(payload: OcrTextPayload) -> dict[str, Any]:
+    """Parse browser-side OCR text into annotated staging rows (serverless/Vercel fallback)."""
+    rows, ocr_info = parse_receipt_text(
+        payload.raw_text,
+        source_name=payload.filename or "mobile_receipt.jpg",
+        default_wallet=payload.default_wallet or "BCA",
+        engine="tesseract.js (browser)",
+        elapsed_ms=payload.elapsed_ms,
+    )
+    annotated = annotate_staging_rows(rows)
+    return {
+        "items": annotated,
+        "telemetry": {
+            "filename": payload.filename or "mobile_receipt.jpg",
+            "engine": ocr_info.get("engine"),
+            "elapsed_ms": ocr_info.get("elapsed_ms"),
+            "raw_text": ocr_info.get("raw_text"),
+        },
+    }
 
 
 @router.post("/ocr")

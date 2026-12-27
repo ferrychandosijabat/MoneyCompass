@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { Camera, FileSpreadsheet, Save, Trash2, Upload } from "lucide-react";
+import { Camera, FileSpreadsheet, Image as ImageIcon, Save, Trash2, Upload } from "lucide-react";
 import { apiFetch, fetchCategories, fetchWallets, formatIDR, StagingRow } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
+import { processReceiptImageFile } from "../lib/receiptOcr";
 import { confirmIfDirty, getLastWallet, setLastWallet } from "../lib/useFormDraft";
 
 const STAGING_SESSION_KEY = "lokafin_draft_staging_session";
@@ -139,21 +140,20 @@ export const StagingImport: React.FC = () => {
     setError(null);
     setMsg(null);
     try {
-      const fd = new FormData();
-      fd.append("file", files[0]);
-      fd.append("default_wallet", defaultWallet);
-      fd.append("save_archive", String(saveArchive));
-
-      const res = await apiFetch<{
-        items: StagingRow[];
-        telemetry: { filename: string; engine: string; elapsed_ms: number };
-      }>("/api/ingest/ocr", { method: "POST", body: fd });
+      const res = await processReceiptImageFile(
+        files[0],
+        defaultWallet,
+        saveArchive
+      );
       setRows((prev) => [...res.items, ...prev]);
       setSummaries([
-        `OCR HP ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`,
+        `OCR ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`,
       ]);
+      notifyFeedback("success", `OCR selesai: ${res.items.length} baris masuk Staging Review.`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal OCR foto struk.");
+      const eMsg = err instanceof Error ? err.message : "Gagal OCR foto struk.";
+      setError(eMsg);
+      notifyFeedback("error", eMsg);
     } finally {
       setLoading(false);
     }
@@ -287,21 +287,45 @@ export const StagingImport: React.FC = () => {
             />
           </label>
 
-          <label className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-teal-400 bg-teal-50 p-5 text-center hover:bg-teal-100">
-            <Camera className="h-6 w-6 text-teal-800" />
-            <span className="text-sm font-semibold text-teal-900">
-              Foto Struk / Pilih Gambar (Kamera &amp; Galeri)
-            </span>
-            <span className="text-xs text-teal-800">
-              Ambil foto langsung atau pilih gambar struk dari galeri/file &rarr; /api/ingest/ocr
-            </span>
-            <input
-              type="file"
-              accept="image/*"
-              onChange={(e) => handleMobileCameraOcr(e.target.files)}
-              className="hidden"
-            />
-          </label>
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-teal-400 bg-teal-50 p-5 text-center">
+            <div className="space-y-1">
+              <div className="text-sm font-semibold text-teal-900">
+                Scan Struk / Bukti Transfer (Kamera &amp; Galeri)
+              </div>
+              <div className="text-xs text-teal-800">
+                Pilih ambil foto langsung atau unggah gambar dari galeri/file.
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800">
+                <Camera className="h-4 w-4" />
+                <span>Kamera</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  onChange={(e) => {
+                    handleMobileCameraOcr(e.target.files);
+                    e.currentTarget.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
+              <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-teal-300 bg-white px-3.5 py-2 text-xs font-semibold text-teal-900 hover:bg-teal-100">
+                <ImageIcon className="h-4 w-4" />
+                <span>Pilih Gambar</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => {
+                    handleMobileCameraOcr(e.target.files);
+                    e.currentTarget.value = "";
+                  }}
+                  className="hidden"
+                />
+              </label>
+            </div>
+          </div>
         </div>
 
         {loading && (

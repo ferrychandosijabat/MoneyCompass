@@ -167,16 +167,17 @@ def extract_text_from_image(
     }
 
 
-def parse_receipt_image(
-    image_input: bytes | str | Path | Image.Image,
+def parse_receipt_text(
+    raw_text: str,
     source_name: str = "receipt_image",
     default_wallet: str = "BCA",
+    engine: str = "tesseract_browser",
+    elapsed_ms: int = 0,
     db_path: Path | str | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
-    """Parse a receipt/QRIS/transfer screenshot into a normalized staging transaction row."""
+    """Parse pre-extracted OCR text from a receipt into a normalized staging transaction row."""
     resolved_db = db_path or DEFAULT_DB_PATH
-    ocr_info = extract_text_from_image(image_input)
-    lines = ocr_info["lines"]
+    lines = [ln.strip() for ln in (raw_text or "").splitlines() if ln.strip()]
 
     fields = extract_receipt_fields(lines, default_wallet=default_wallet)
     tx_type = fields["type"]
@@ -205,4 +206,27 @@ def parse_receipt_image(
         "source_file": source_name,
         "fingerprint": fp,
     }
-    return [row], ocr_info
+    return [row], {
+        "engine": engine,
+        "elapsed_ms": elapsed_ms,
+        "raw_text": raw_text or "",
+        "lines": lines,
+    }
+
+
+def parse_receipt_image(
+    image_input: bytes | str | Path | Image.Image,
+    source_name: str = "receipt_image",
+    default_wallet: str = "BCA",
+    db_path: Path | str | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Parse a receipt/QRIS/transfer screenshot into a normalized staging transaction row."""
+    ocr_info = extract_text_from_image(image_input)
+    return parse_receipt_text(
+        ocr_info.get("raw_text", ""),
+        source_name=source_name,
+        default_wallet=default_wallet,
+        engine=str(ocr_info.get("engine") or "tesseract"),
+        elapsed_ms=int(ocr_info.get("elapsed_ms") or 0),
+        db_path=db_path,
+    )

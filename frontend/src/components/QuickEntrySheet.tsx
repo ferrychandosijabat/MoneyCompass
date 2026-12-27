@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeftRight, Camera, ChevronRight, Loader2, Sparkles, X, Zap } from "lucide-react";
+import { ArrowLeftRight, Camera, ChevronRight, Image as ImageIcon, Loader2, Sparkles, X, Zap } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
 import { formatNowDisplay, mergeCategoriesWithDetails } from "../lib/formatters";
 import {
@@ -79,6 +79,7 @@ interface QuickEntrySheetProps {
   onClose: () => void;
   onSuccess: (msg: string) => void;
   onOpenCamera: () => void;
+  onOpenGallery?: () => void;
   defaultDate?: string;
   accountId?: number | null;
 }
@@ -88,6 +89,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   onClose,
   onSuccess,
   onOpenCamera,
+  onOpenGallery,
   defaultDate,
   accountId,
 }) => {
@@ -535,15 +537,30 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         <div className="flex gap-2 pt-1">
           <button
             type="button"
+            title="Ambil Foto Struk (Kamera)"
             onClick={() => {
               onClose();
               onOpenCamera();
             }}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-teal-300 bg-teal-50 px-3 py-2.5 text-xs font-semibold text-teal-800"
+            className="inline-flex items-center justify-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
             <Camera className="h-4 w-4" />
-            Struk
+            <span>Kamera</span>
           </button>
+          {onOpenGallery && (
+            <button
+              type="button"
+              title="Pilih Gambar Struk (Galeri)"
+              onClick={() => {
+                onClose();
+                onOpenGallery();
+              }}
+              className="inline-flex items-center justify-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-2.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <ImageIcon className="h-4 w-4" />
+              <span>Galeri</span>
+            </button>
+          )}
           <button
             type="submit"
             disabled={busy}
