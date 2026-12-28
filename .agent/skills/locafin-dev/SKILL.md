@@ -21,6 +21,7 @@ Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan reposito
 4. **Transfer Isolation**: `Transfer` hanya mengubah saldo `source_wallet` (−) dan `target_wallet` (+). Jangan pernah memasukkannya ke total `Expense`, `Income`, atau realisasi `Budgets`. Tolak self-transfer (`A -> A`).
 5. **Decimal & Idempotency**: Gunakan helper `Decimal` (`to_decimal`, `round_money`) untuk kalkulasi uang/rollover, dan pertahankan dukungan header `Idempotency-Key` pada `POST /api/transactions`, `POST /api/debts/{id}/payments`, dan `POST /api/bills/{id}/pay`.
 6. **Budget Threshold**: Status `100%` persis adalah **`NEAR LIMIT`** (bukan `OVER BUDGET`). `OVER BUDGET` hanya jika `spent > effective_limit`.
+7. **Single Source of Truth (Wajib Ekstrak Komponen/Utilitas Bersama)**: Jika suatu fitur, tampilan UI, atau logika digunakan di **lebih dari satu lokasi**, **wajib** dijadikan komponen bersama di `frontend/src/components/` (mis. `DailyTransactionList`, `TransactionHistoryFilterBar`, `PeriodFilterBar`, `WalletPickerPage`, `CategoryPickerPage`, `BottomSheet`, `ConfirmDialog`, `ImageLightbox`, `FeedbackHost`) atau utilitas bersama di `frontend/src/lib/` / `app/core/`. Jangan pernah menduplikasi logika yang sama di beberapa halaman agar perubahan cukup dilakukan di satu tempat.
 
 ## Architecture Map
 
