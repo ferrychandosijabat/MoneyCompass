@@ -20,6 +20,7 @@ import {
   PeriodFilterBar,
   usePeriodFilter,
 } from "../components/PeriodFilterBar";
+import { TransactionHistoryFilterBar } from "../components/TransactionHistoryFilterBar";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { formatNowDisplay } from "../lib/formatters";
 import { notifyFeedback } from "../lib/feedback";
@@ -217,17 +218,26 @@ export const CategoriesWallets: React.FC<{
     }
   };
 
-  const loadPeriodWalletTransactions = async (walletName: string) => {
+  const loadPeriodWalletTransactions = async (
+    walletName: string,
+    override?: { search?: string; type?: string; category?: string | null }
+  ) => {
     setPeriodLoading(true);
     try {
+      const effectiveType = override?.type ?? txTypeFilter;
+      const effectiveCat =
+        override && "category" in override
+          ? override.category
+          : selectedCategoryFilter;
+      const effectiveSearch = override?.search ?? txSearch;
       const params = new URLSearchParams({ wallet: walletName, limit: "2000" });
       if (periodWindow.startDt && periodWindow.endDt) {
         params.set("start_dt", periodWindow.startDt);
         params.set("end_dt", periodWindow.endDt);
       }
-      if (txTypeFilter !== "Semua") params.set("tx_type", txTypeFilter);
-      if (selectedCategoryFilter) params.set("category", selectedCategoryFilter);
-      if (txSearch.trim()) params.set("search_memo", txSearch.trim());
+      if (effectiveType !== "Semua") params.set("tx_type", effectiveType);
+      if (effectiveCat) params.set("category", effectiveCat);
+      if (effectiveSearch.trim()) params.set("search_memo", effectiveSearch.trim());
       if (accountId !== undefined && accountId !== null) {
         params.set("account_id", String(accountId));
       }
@@ -819,39 +829,25 @@ export const CategoriesWallets: React.FC<{
               </button>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-          <div className="relative min-w-[12rem] flex-1">
-            <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-            <input
-              value={txSearch}
-              onChange={(e) => setTxSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") {
-                  loadPeriodWalletTransactions(selectedWalletObj.name);
-                }
-              }}
-              placeholder="Cari memo atau catatan..."
-              className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-sm"
-            />
-          </div>
-          <select
-            value={txTypeFilter}
-            onChange={(e) => setTxTypeFilter(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-          >
-            <option value="Semua">Semua Tipe</option>
-            <option value="Expense">Expense</option>
-            <option value="Income">Income</option>
-            <option value="Transfer">Transfer</option>
-          </select>
-          <button
-            type="button"
-            onClick={() => loadPeriodWalletTransactions(selectedWalletObj.name)}
-            className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-          >
-            Terapkan
-          </button>
-          </div>
+          <TransactionHistoryFilterBar
+            search={txSearch}
+            onSearchChange={setTxSearch}
+            txType={txTypeFilter}
+            onTxTypeChange={setTxTypeFilter}
+            hasExtraFilter={Boolean(selectedCategoryFilter)}
+            placeholder="Cari memo atau catatan..."
+            onApply={() => loadPeriodWalletTransactions(selectedWalletObj.name)}
+            onReset={() => {
+              setTxSearch("");
+              setTxTypeFilter("Semua");
+              setSelectedCategoryFilter(null);
+              loadPeriodWalletTransactions(selectedWalletObj.name, {
+                search: "",
+                type: "Semua",
+                category: null,
+              });
+            }}
+          />
         </div>
 
         {/* Daily Grouped Cards */}

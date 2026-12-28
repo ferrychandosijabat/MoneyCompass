@@ -27,6 +27,7 @@ import {
   PeriodFilterBar,
   usePeriodFilter,
 } from "../components/PeriodFilterBar";
+import { TransactionHistoryFilterBar } from "../components/TransactionHistoryFilterBar";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
   cardSurfaceStyle,
@@ -234,17 +235,24 @@ export const CategoriesDashboard: React.FC<{
     }
   };
 
-  const loadPeriodCategoryTransactions = async (catName: string) => {
+  const loadPeriodCategoryTransactions = async (
+    catName: string,
+    override?: { search?: string; type?: string; wallet?: string | null }
+  ) => {
     setPeriodLoading(true);
     try {
+      const effectiveType = override?.type ?? txTypeFilter;
+      const effectiveWallet =
+        override && "wallet" in override ? override.wallet : selectedWalletFilter;
+      const effectiveSearch = override?.search ?? txSearch;
       const params = new URLSearchParams({ category: catName, limit: "2000" });
       if (periodWindow.startDt && periodWindow.endDt) {
         params.set("start_dt", periodWindow.startDt);
         params.set("end_dt", periodWindow.endDt);
       }
-      if (txTypeFilter !== "Semua") params.set("tx_type", txTypeFilter);
-      if (selectedWalletFilter) params.set("wallet", selectedWalletFilter);
-      if (txSearch.trim()) params.set("search_memo", txSearch.trim());
+      if (effectiveType !== "Semua") params.set("tx_type", effectiveType);
+      if (effectiveWallet) params.set("wallet", effectiveWallet);
+      if (effectiveSearch.trim()) params.set("search_memo", effectiveSearch.trim());
       if (accountId !== undefined && accountId !== null) {
         params.set("account_id", String(accountId));
       }
@@ -1054,38 +1062,26 @@ export const CategoriesDashboard: React.FC<{
               </button>
             </div>
           )}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative min-w-[12rem] flex-1">
-              <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-slate-400" />
-              <input
-                value={txSearch}
-                onChange={(e) => setTxSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    loadPeriodCategoryTransactions(selectedCatObj.name);
-                  }
-                }}
-                placeholder="Cari memo atau catatan..."
-                className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-sm"
-              />
-            </div>
-            <select
-              value={txTypeFilter}
-              onChange={(e) => setTxTypeFilter(e.target.value)}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-sm"
-            >
-              <option value="Semua">Semua Tipe</option>
-              <option value="Expense">Expense</option>
-              <option value="Income">Income</option>
-            </select>
-            <button
-              type="button"
-              onClick={() => loadPeriodCategoryTransactions(selectedCatObj.name)}
-              className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800"
-            >
-              Terapkan
-            </button>
-          </div>
+          <TransactionHistoryFilterBar
+            search={txSearch}
+            onSearchChange={setTxSearch}
+            txType={txTypeFilter}
+            onTxTypeChange={setTxTypeFilter}
+            includeTransfer={false}
+            hasExtraFilter={Boolean(selectedWalletFilter)}
+            placeholder="Cari memo atau catatan..."
+            onApply={() => loadPeriodCategoryTransactions(selectedCatObj.name)}
+            onReset={() => {
+              setTxSearch("");
+              setTxTypeFilter("Semua");
+              setSelectedWalletFilter(null);
+              loadPeriodCategoryTransactions(selectedCatObj.name, {
+                search: "",
+                type: "Semua",
+                wallet: null,
+              });
+            }}
+          />
         </div>
 
         {/* Daily Grouped Cards */}

@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BellRing,
   ChevronRight,
-  Search,
 } from "lucide-react";
 import { DailyTransactionList } from "../components/DailyTransactionList";
 import {
@@ -10,6 +9,7 @@ import {
   PeriodFilterBar,
   usePeriodFilter,
 } from "../components/PeriodFilterBar";
+import { TransactionHistoryFilterBar } from "../components/TransactionHistoryFilterBar";
 import {
   apiFetch,
   DashboardPayload,
@@ -68,10 +68,12 @@ export const Dashboard: React.FC<Props> = ({
 
   const dateLocale = preferences?.language === "en" ? "en-US" : "id-ID";
 
-  const loadAll = async () => {
+  const loadAll = async (override?: { search?: string; type?: string }) => {
     setLoading(true);
     setError(null);
     try {
+      const effectiveType = override?.type ?? filterType;
+      const effectiveSearch = override?.search ?? searchMemo;
       const dashParams = new URLSearchParams({
         period: periodMode === "All" ? "Semua" : "Bulan Ini",
         month_key: activeMonth,
@@ -91,8 +93,8 @@ export const Dashboard: React.FC<Props> = ({
         params.set("end_dt", periodWindow.endDt);
       }
       if (wallet !== "Semua") params.set("wallet", wallet);
-      if (filterType !== "Semua") params.set("tx_type", filterType);
-      if (searchMemo.trim()) params.set("search_memo", searchMemo.trim());
+      if (effectiveType !== "Semua") params.set("tx_type", effectiveType);
+      if (effectiveSearch.trim()) params.set("search_memo", effectiveSearch.trim());
       if (accountId !== undefined && accountId !== null) {
         params.set("account_id", String(accountId));
       }
@@ -329,36 +331,18 @@ export const Dashboard: React.FC<Props> = ({
               ? `Riwayat Transaksi (${transactions.length})`
               : `Transaksi ${wallet} (${transactions.length})`}
           </h3>
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-4 w-4 text-slate-400" />
-              <input
-                value={searchMemo}
-                onChange={(e) => setSearchMemo(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") loadAll();
-                }}
-                placeholder="Cari memo..."
-                className="w-40 rounded-lg border border-slate-300 py-1.5 pl-8 pr-2.5 text-xs sm:w-48"
-              />
-            </div>
-            <select
-              value={filterType}
-              onChange={(e) => setFilterType(e.target.value)}
-              className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-            >
-              <option value="Semua">Semua Tipe</option>
-              <option value="Expense">Expense</option>
-              <option value="Income">Income</option>
-              <option value="Transfer">Transfer</option>
-            </select>
-            <button
-              onClick={loadAll}
-              className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
-            >
-              Terapkan
-            </button>
-          </div>
+          <TransactionHistoryFilterBar
+            search={searchMemo}
+            onSearchChange={setSearchMemo}
+            txType={filterType}
+            onTxTypeChange={setFilterType}
+            onApply={() => loadAll()}
+            onReset={() => {
+              setSearchMemo("");
+              setFilterType("Semua");
+              loadAll({ search: "", type: "Semua" });
+            }}
+          />
         </div>
 
         <DailyTransactionList
