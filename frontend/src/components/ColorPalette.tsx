@@ -78,17 +78,23 @@ export function cardSurfaceStyle(
         document.documentElement.classList.contains("dark");
   if (darkActive) {
     return {
-      backgroundColor: "#111827",
-      borderColor: isSelected ? valid : "#1E293B",
-      borderTopWidth: "4px",
+      background: `linear-gradient(135deg, ${hexToRgba(valid, 0.34)} 0%, ${hexToRgba(
+        valid,
+        0.15
+      )} 58%, #111827 100%)`,
+      borderColor: isSelected ? valid : hexToRgba(valid, 0.58),
+      borderTopWidth: "6px",
       borderTopColor: valid,
       ...(isSelected ? { boxShadow: `0 0 0 2px ${valid}` } : {}),
     };
   }
   return {
-    backgroundColor: "#FFFFFF",
-    borderColor: isSelected ? valid : "#E2E8F0",
-    borderTopWidth: "4px",
+    background: `linear-gradient(135deg, ${hexToRgba(valid, 0.2)} 0%, ${hexToRgba(
+      valid,
+      0.07
+    )} 58%, #FFFFFF 100%)`,
+    borderColor: isSelected ? valid : hexToRgba(valid, 0.48),
+    borderTopWidth: "6px",
     borderTopColor: valid,
     ...(isSelected ? { boxShadow: `0 0 0 2px ${valid}` } : {}),
   };
