@@ -17,6 +17,7 @@ import {
   RecurringBill,
   TransactionRow,
 } from "../lib/api";
+import { OptionSelect } from "../components/OptionSelect";
 import { generateIdempotencyKey } from "../lib/offlineQueue";
 
 interface QuarantineItem {
@@ -355,17 +356,17 @@ export const InsightsHub: React.FC = () => {
             className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
             required
           />
-          <select
+          <OptionSelect
             value={qWallet}
-            onChange={(e) => setQWallet(e.target.value)}
-            className="rounded-lg border border-slate-300 bg-white px-2.5 py-2 text-xs"
-          >
-            {(dash?.wallet_balances || []).map((w) => (
-              <option key={w.id} value={w.name}>
-                {w.name}
-              </option>
-            ))}
-          </select>
+            onChange={setQWallet}
+            options={(dash?.wallet_balances || []).map((w) => ({
+              value: w.name,
+              label: w.name,
+            }))}
+            title="Pilih Dompet"
+            ariaLabel="Pilih Dompet"
+            className="py-2"
+          />
           <button
             type="submit"
             className="rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"
@@ -374,17 +375,17 @@ export const InsightsHub: React.FC = () => {
           </button>
           <div className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-5">
             <span>Kategori:</span>
-            <select
+            <OptionSelect
               value={qCategory}
-              onChange={(e) => setQCategory(e.target.value)}
-              className="rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-            >
-              {(dash?.categories || ["Belanja", "Others"]).map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
+              onChange={setQCategory}
+              options={(dash?.categories || ["Belanja", "Others"]).map((c) => ({
+                value: c,
+                label: c,
+              }))}
+              title="Pilih Kategori"
+              ariaLabel="Pilih Kategori"
+              className="py-1"
+            />
             <span>Durasi cool-off (jam):</span>
             <input
               type="number"

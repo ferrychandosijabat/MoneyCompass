@@ -751,7 +751,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
                     className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
                   >
                     <Download className="h-3 w-3" />
-                    Unduh Struk
+                    Download Struk
                   </a>
                 )}
               </div>
@@ -939,7 +939,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
     const selectedName = pickerView === "wallet-src" ? srcWallet : dstWallet;
     return (
       <WalletPickerPage
-        title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Select wallet"}
+        title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Pilih Dompet"}
         wallets={activeWallets}
         selectedWallet={selectedName}
         onSelect={(name) => {
@@ -1082,7 +1082,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   if (pickerView === "category") {
     return (
       <CategoryPickerPage
-        title="Select Category"
+        title="Pilih Kategori"
         categories={mergedCategories}
         selectedCategory={category}
         selectedSubcategory={subcategory}

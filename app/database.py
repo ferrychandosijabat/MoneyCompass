@@ -75,6 +75,14 @@ VALID_WALLET_ICONS: tuple[str, ...] = (
     "shield",
     "coins",
     "gift",
+    "vault",
+    "globe",
+    "gem",
+    "layers",
+    "qr-code",
+    "badge-dollar-sign",
+    "rocket",
+    "star",
 )
 
 
@@ -184,16 +192,39 @@ VALID_CATEGORY_ICONS: tuple[str, ...] = (
     "users",
     "baby",
     "heart",
-    # Kerja, Keuangan & Umum (9)
+    # Kerja, Keuangan & Umum (15)
     "briefcase",
     "banknote",
     "piggy-bank",
     "trending-up",
     "landmark",
+    "wallet",
+    "coins",
+    "calculator",
+    "file-text",
+    "award",
+    "repeat",
     "tag",
     "folder",
     "help-circle",
     "more-horizontal",
+    # Tambahan Makan, Belanja, Rumah, Gaya Hidup
+    "cake",
+    "cup-soda",
+    "sandwich",
+    "package",
+    "truck",
+    "compass",
+    "bed",
+    "key",
+    "lamp",
+    "laptop",
+    "headphones",
+    "camera",
+    "crown",
+    "watch",
+    "shield-check",
+    "heart-handshake",
 )
 
 
@@ -1002,8 +1033,18 @@ def fetch_transactions(
         clauses.append("category = ?")
         params.append(category)
     if search_memo and search_memo.strip():
-        clauses.append("LOWER(memo) LIKE ?")
-        params.append(f"%{search_memo.strip().lower()}%")
+        q = f"%{search_memo.strip().lower()}%"
+        clauses.append(
+            "("
+            "LOWER(COALESCE(memo, '')) LIKE ? "
+            "OR LOWER(COALESCE(wallet_raw, '')) LIKE ? "
+            "OR LOWER(COALESCE(source_wallet, '')) LIKE ? "
+            "OR LOWER(COALESCE(target_wallet, '')) LIKE ? "
+            "OR LOWER(COALESCE(category, '')) LIKE ? "
+            "OR LOWER(COALESCE(subcategory, '')) LIKE ?"
+            ")"
+        )
+        params.extend([q, q, q, q, q, q])
 
     where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
     sql = f"""

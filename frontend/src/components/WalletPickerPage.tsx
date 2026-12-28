@@ -13,7 +13,7 @@ interface WalletPickerPageProps {
 }
 
 export const WalletPickerPage: React.FC<WalletPickerPageProps> = ({
-  title = "Select wallet",
+  title = "Pilih Dompet",
   wallets,
   selectedWallet,
   onSelect,

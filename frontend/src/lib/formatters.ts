@@ -56,22 +56,11 @@ export function resolveTransactionIconBg(
   walletStyles?: Record<string, { color: string; icon: string }>
 ): string {
   if (tx.type === "Transfer") {
-    return walletStyles?.[tx.source_wallet]?.color || "#0284C7";
+    return (
+      walletStyles?.[tx.source_wallet]?.color ||
+      walletStyles?.[tx.wallet_raw]?.color ||
+      "#0284C7"
+    );
   }
-  const catColor = categoryStyles?.[tx.category]?.color;
-  const walletColor =
-    walletStyles?.[tx.source_wallet]?.color ||
-    walletStyles?.[tx.wallet_raw]?.color;
-  const isDefaultTeal = (c?: string) => {
-    const up = (c || "").trim().toUpperCase();
-    return !up || up === "#0F766E" || up === "#0D9488";
-  };
-
-  if (!isDefaultTeal(catColor)) {
-    return catColor!;
-  }
-  if (!isDefaultTeal(walletColor)) {
-    return walletColor!;
-  }
-  return catColor || walletColor || "#475569";
+  return categoryStyles?.[tx.category]?.color || "#0F766E";
 }

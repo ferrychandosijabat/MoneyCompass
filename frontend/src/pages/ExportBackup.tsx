@@ -12,6 +12,7 @@ import {
   Upload,
 } from "lucide-react";
 import { apiFetch, currentMonthKey, DashboardPayload, downloadFile } from "../lib/api";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 
 interface HealthInfo {
   status: string;
@@ -36,6 +37,7 @@ export const ExportBackup: React.FC = () => {
   const [health, setHealth] = useState<HealthInfo | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [restoreBusy, setRestoreBusy] = useState(false);
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null);
   const [replaceAll, setReplaceAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -92,17 +94,7 @@ export const ExportBackup: React.FC = () => {
     }
   };
 
-  const handleRestoreSnapshot = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    const file = files[0];
-    if (
-      replaceAll &&
-      !window.confirm(
-        "Mode 'Timpa seluruh data lama' aktif. Data yang ada sekarang akan diganti dengan isi file JSON. Lanjutkan?"
-      )
-    ) {
-      return;
-    }
+  const executeRestoreSnapshot = async (file: File) => {
     setRestoreBusy(true);
     setError(null);
     setMsg(null);
@@ -128,6 +120,16 @@ export const ExportBackup: React.FC = () => {
     }
   };
 
+  const handleRestoreSnapshot = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const file = files[0];
+    if (replaceAll) {
+      setPendingRestoreFile(file);
+      return;
+    }
+    await executeRestoreSnapshot(file);
+  };
+
   const cloud = health?.cloud_sync;
 
   return (
@@ -137,7 +139,7 @@ export const ExportBackup: React.FC = () => {
           Export Multi-Format, Cloud Sync & Full Backup
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Unduh CSV kompatibel 100% dengan skema referensi, rekap bulanan XLSX/HTML, JSON snapshot (plus Restore 1-klik untuk migrasi ke cloud), atau ZIP backup penuh.
+          Download CSV kompatibel 100% dengan skema referensi, rekap bulanan XLSX/HTML, JSON snapshot (plus Restore 1-klik untuk migrasi ke cloud), atau ZIP backup penuh.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -287,7 +289,7 @@ export const ExportBackup: React.FC = () => {
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
           >
             <Download className="h-4 w-4" />
-            Unduh CSV Kompatibel
+            Download CSV Kompatibel
           </button>
         </div>
 
@@ -310,7 +312,7 @@ export const ExportBackup: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
             >
               <Download className="h-4 w-4" />
-              Unduh XLSX
+              Download XLSX
             </button>
             <button
               onClick={() =>
@@ -322,7 +324,7 @@ export const ExportBackup: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Download className="h-4 w-4" />
-              Unduh HTML
+              Download HTML
             </button>
           </div>
         </div>
@@ -386,7 +388,7 @@ export const ExportBackup: React.FC = () => {
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800"
           >
             <Download className="h-4 w-4" />
-            Unduh Full Backup ZIP
+            Download Full Backup ZIP
           </button>
         </div>
       </div>
@@ -400,7 +402,7 @@ export const ExportBackup: React.FC = () => {
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-800">
           <li>
             <strong>Cloud Gratis 24/7 (Hugging Face Spaces + Turso):</strong> Laptop tidak perlu menyala. Ikuti panduan singkat di{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 font-mono">DEPLOY_CLOUD_GRATIS.md</code>, lalu pindahkan data dengan <strong>Unduh JSON Snapshot &rarr; Restore JSON</strong>.
+            <code className="rounded bg-white px-1.5 py-0.5 font-mono">DEPLOY_CLOUD_GRATIS.md</code>, lalu pindahkan data dengan <strong>Download JSON Snapshot &rarr; Restore JSON</strong>.
           </li>
           <li>
             <strong>Satu Wi-Fi (LAN):</strong> Buka{" "}
@@ -415,6 +417,20 @@ export const ExportBackup: React.FC = () => {
           </li>
         </ul>
       </div>
+
+      <ConfirmDialog
+        open={pendingRestoreFile !== null}
+        title="Timpa seluruh data lama?"
+        description="Mode 'Timpa seluruh data lama' aktif. Data yang ada sekarang akan diganti dengan isi file JSON. Lanjutkan?"
+        confirmLabel="Lanjutkan Restore"
+        danger
+        onConfirm={() => {
+          const f = pendingRestoreFile;
+          setPendingRestoreFile(null);
+          if (f) executeRestoreSnapshot(f);
+        }}
+        onCancel={() => setPendingRestoreFile(null)}
+      />
     </div>
   );
 };

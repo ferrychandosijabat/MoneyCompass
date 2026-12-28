@@ -28,6 +28,8 @@ import {
 import { useTheme } from "../lib/theme";
 import { ACCENT_PRESETS } from "../lib/accent";
 import { notifyFeedback } from "../lib/feedback";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { OptionSelect } from "../components/OptionSelect";
 
 interface SettingsHubProps {
   accounts: AccountItem[];
@@ -39,8 +41,8 @@ interface SettingsHubProps {
 
 const MANAGEMENT_ITEMS = [
   { id: "account", label: "Password / PIN", icon: KeyRound },
-  { id: "wallets", label: "Wallet", icon: Wallet },
-  { id: "categories", label: "Category", icon: Tag },
+  { id: "wallets", label: "Dompet", icon: Wallet },
+  { id: "categories", label: "Kategori", icon: Tag },
   { id: "budgets", label: "Budget", icon: PieChart },
   { id: "goals", label: "Goal", icon: Target },
   { id: "debts", label: "Debt", icon: HandCoins },
@@ -61,6 +63,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   const [newAccName, setNewAccName] = useState("");
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [pendingDeleteAcc, setPendingDeleteAcc] = useState<AccountItem | null>(null);
 
   const patchPref = async (patch: Partial<Preferences>) => {
     setErr(null);
@@ -200,15 +203,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                 {accounts.length > 1 && (
                   <button
                     type="button"
-                    onClick={async () => {
-                      if (!window.confirm(`Hapus akun "${acc.name}"? Dompetnya akan dipindahkan ke akun lain.`)) return;
-                      try {
-                        const next = await deleteAccountApi(acc.id);
-                        onAccountsChange(next);
-                      } catch (e) {
-                        setErr(e instanceof Error ? e.message : "Gagal menghapus akun.");
-                      }
-                    }}
+                    onClick={() => setPendingDeleteAcc(acc)}
                     className="rounded border border-red-200 p-1 text-red-600"
                   >
                     <Trash2 className="h-3.5 w-3.5" />
@@ -262,71 +257,78 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="text-xs font-semibold text-slate-700">First day of week</label>
-            <select
+            <OptionSelect
               value={preferences.first_day_of_week}
-              onChange={(e) =>
-                patchPref({ first_day_of_week: e.target.value as "Monday" | "Sunday" })
+              onChange={(val) =>
+                patchPref({ first_day_of_week: val as "Monday" | "Sunday" })
               }
-              className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="Monday">Monday</option>
-              <option value="Sunday">Sunday</option>
-            </select>
+              options={[
+                { value: "Monday", label: "Monday" },
+                { value: "Sunday", label: "Sunday" },
+              ]}
+              title="First day of week"
+              className="mt-0.5 w-full"
+            />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700">First day of month</label>
-            <select
-              value={preferences.first_day_of_month}
-              onChange={(e) => patchPref({ first_day_of_month: Number(e.target.value) })}
-              className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => (
-                <option key={d} value={d}>
-                  Tanggal {d}
-                </option>
-              ))}
-            </select>
+            <OptionSelect
+              value={String(preferences.first_day_of_month)}
+              onChange={(val) => patchPref({ first_day_of_month: Number(val) })}
+              options={Array.from({ length: 28 }, (_, i) => ({
+                value: String(i + 1),
+                label: `Tanggal ${i + 1}`,
+              }))}
+              title="First day of month"
+              className="mt-0.5 w-full"
+            />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700">Startup screen</label>
-            <select
+            <OptionSelect
               value={preferences.startup_screen}
-              onChange={(e) => patchPref({ startup_screen: e.target.value })}
-              className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="transaction">Transaction</option>
-              <option value="calendar">Calendar</option>
-              <option value="statistic">Statistic</option>
-              <option value="wallets">Wallet</option>
-            </select>
+              onChange={(val) => patchPref({ startup_screen: val })}
+              options={[
+                { value: "transaction", label: "Transaction" },
+                { value: "calendar", label: "Calendar" },
+                { value: "statistic", label: "Statistic" },
+                { value: "wallets", label: "Dompet" },
+              ]}
+              title="Startup screen"
+              className="mt-0.5 w-full"
+            />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700">Language</label>
-            <select
+            <OptionSelect
               value={preferences.language}
-              onChange={(e) => patchPref({ language: e.target.value as "id" | "en" })}
-              className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="id">Indonesia</option>
-              <option value="en">English</option>
-            </select>
+              onChange={(val) => patchPref({ language: val as "id" | "en" })}
+              options={[
+                { value: "id", label: "Indonesia" },
+                { value: "en", label: "English" },
+              ]}
+              title="Language"
+              className="mt-0.5 w-full"
+            />
           </div>
 
           <div>
             <label className="text-xs font-semibold text-slate-700">Keyboard zero settings</label>
-            <select
+            <OptionSelect
               value={preferences.keyboard_zero_mode}
-              onChange={(e) =>
-                patchPref({ keyboard_zero_mode: e.target.value as "none" | "000" })
+              onChange={(val) =>
+                patchPref({ keyboard_zero_mode: val as "none" | "000" })
               }
-              className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            >
-              <option value="none">Standar</option>
-              <option value="000">3 digits - 000 (+000 button)</option>
-            </select>
+              options={[
+                { value: "none", label: "Standar" },
+                { value: "000", label: "3 digits - 000 (+000 button)" },
+              ]}
+              title="Keyboard zero settings"
+              className="mt-0.5 w-full"
+            />
           </div>
 
           <div>
@@ -340,15 +342,17 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                 onBlur={() => patchPref({ currency: preferences.currency })}
                 className="w-20 rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
               />
-              <select
+              <OptionSelect
                 value={preferences.currency_format}
-                onChange={(e) => patchPref({ currency_format: e.target.value })}
-                className="flex-1 rounded-lg border border-slate-300 px-2.5 py-2 text-xs"
-              >
-                <option value="Rp 1.000.000">Rp 1.000.000</option>
-                <option value="Rp 1,000,000">Rp 1,000,000</option>
-                <option value="IDR 1.000.000">IDR 1.000.000</option>
-              </select>
+                onChange={(val) => patchPref({ currency_format: val })}
+                options={[
+                  { value: "Rp 1.000.000", label: "Rp 1.000.000" },
+                  { value: "Rp 1,000,000", label: "Rp 1,000,000" },
+                  { value: "IDR 1.000.000", label: "IDR 1.000.000" },
+                ]}
+                title="Currency Format"
+                className="flex-1"
+              />
             </div>
           </div>
 
@@ -447,6 +451,30 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
           </button>
         </div>
       </section>
+
+      <ConfirmDialog
+        open={pendingDeleteAcc !== null}
+        title="Hapus Akun?"
+        description={
+          pendingDeleteAcc
+            ? `Hapus akun "${pendingDeleteAcc.name}"? Dompetnya akan dipindahkan ke akun lain.`
+            : ""
+        }
+        confirmLabel="Hapus"
+        danger
+        onConfirm={async () => {
+          if (!pendingDeleteAcc) return;
+          const id = pendingDeleteAcc.id;
+          setPendingDeleteAcc(null);
+          try {
+            const next = await deleteAccountApi(id);
+            onAccountsChange(next);
+          } catch (e) {
+            setErr(e instanceof Error ? e.message : "Gagal menghapus akun.");
+          }
+        }}
+        onCancel={() => setPendingDeleteAcc(null)}
+      />
     </div>
   );
 };

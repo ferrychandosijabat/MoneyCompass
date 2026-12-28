@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import {
   ArrowDownRight,
   ArrowLeft,
+  ArrowUpDown,
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
@@ -14,6 +15,8 @@ import {
   X,
 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { OptionSelect } from "../components/OptionSelect";
+import { ReorderListSheet } from "../components/ReorderListSheet";
 import { notifyFeedback } from "../lib/feedback";
 import {
   CATEGORY_ICON_GROUPS,
@@ -43,6 +46,7 @@ import {
   deleteCategory,
   deleteSubcategoryApi,
   fetchCategoryDetails,
+  reorderCategoriesApi,
   fetchWallets,
   formatIDR,
   Preferences,
@@ -65,8 +69,6 @@ interface CategoryRule {
   priority: number;
 }
 
-const PERIOD_CHIPS = ["Semua", "Bulan Ini", "Bulan Lalu", "30 Hari Terakhir"] as const;
-
 export const CategoriesDashboard: React.FC<{
   accountId?: number | null;
   preferences?: Preferences;
@@ -75,11 +77,9 @@ export const CategoriesDashboard: React.FC<{
 }> = ({ accountId, preferences, refreshToken = 0, onOpenTransaction }) => {
   const { isDark } = useTheme();
   const [reviewMode] = useReviewMode();
-  const [period, setPeriod] = useState<string>("Semua");
   const [categories, setCategories] = useState<CategoryDetail[]>([]);
   const [wallets, setWallets] = useState<WalletBalance[]>([]);
-  const [catSearch, setCatSearch] = useState("");
-  const [sortBy, setSortBy] = useState<"expense" | "count" | "name">("expense");
+  const [reorderOpen, setReorderOpen] = useState(false);
 
   // Selected category detail / transactions sub-page
   const [selectedCatName, setSelectedCatName] = useState<string | null>(null);
@@ -201,11 +201,11 @@ export const CategoriesDashboard: React.FC<{
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
 
-  const loadAll = async (activePeriod = period) => {
+  const loadAll = async () => {
     setError(null);
     try {
       const [cRes, rRes, wRes] = await Promise.all([
-        fetchCategoryDetails(activePeriod),
+        fetchCategoryDetails("Semua"),
         apiFetch<{ items: CategoryRule[] }>("/api/rules"),
         fetchWallets(false),
       ]);
@@ -268,7 +268,7 @@ export const CategoriesDashboard: React.FC<{
   };
 
   useEffect(() => {
-    loadAll(period);
+    loadAll();
     if (selectedCatName) {
       loadCategoryTransactions(selectedCatName);
       if (catView === "transactions") {
@@ -276,7 +276,7 @@ export const CategoriesDashboard: React.FC<{
       }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [period, refreshToken, accountId]);
+  }, [refreshToken, accountId]);
 
   useEffect(() => {
     if (reviewMode && editorMode === "closed") {
@@ -321,24 +321,7 @@ export const CategoriesDashboard: React.FC<{
     });
   }, [iconGroup, iconQuery]);
 
-  const visibleCategories = useMemo(() => {
-    const q = catSearch.trim().toLowerCase();
-    const list = categories.filter((c) => !q || c.name.toLowerCase().includes(q));
-    return [...list].sort((a, b) => {
-      if (sortBy === "expense") {
-        if (b.total_expense !== a.total_expense) return b.total_expense - a.total_expense;
-        if (b.total_income !== a.total_income) return b.total_income - a.total_income;
-        return a.name.localeCompare(b.name);
-      }
-      if (sortBy === "count") {
-        if (b.tx_count !== a.tx_count) return b.tx_count - a.tx_count;
-        return b.total_expense - a.total_expense;
-      }
-      if (a.name === "Others") return 1;
-      if (b.name === "Others") return -1;
-      return a.name.localeCompare(b.name);
-    });
-  }, [categories, catSearch, sortBy]);
+  const visibleCategories = categories;
 
   const handleSelectCategory = (c: CategoryDetail) => {
     setSelectedCatName(c.name);
@@ -402,7 +385,7 @@ export const CategoriesDashboard: React.FC<{
           ? { ...prev, subcategories: [...(prev.subcategories || []), item] }
           : prev
       );
-      await loadAll(period);
+      await loadAll();
       notifyFeedback("success", `Subkategori "${item.name}" ditambahkan.`);
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menambah subkategori.";
@@ -427,7 +410,7 @@ export const CategoriesDashboard: React.FC<{
             }
           : prev
       );
-      await loadAll(period);
+      await loadAll();
       notifyFeedback("success", "Subkategori berhasil dihapus.");
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menghapus subkategori.";
@@ -478,7 +461,7 @@ export const CategoriesDashboard: React.FC<{
       }
       setEditorDirty(false);
       setEditorMode("closed");
-      await loadAll(period);
+      await loadAll();
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menyimpan kategori.";
       setError(eMsg);
@@ -499,7 +482,7 @@ export const CategoriesDashboard: React.FC<{
           : `Kategori "${c.name}" dihapus.`;
       setMsg(okMsg);
       notifyFeedback("success", okMsg);
-      await loadAll(period);
+      await loadAll();
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menghapus kategori.";
       setError(eMsg);
@@ -510,7 +493,7 @@ export const CategoriesDashboard: React.FC<{
   const handleDeleteTx = async (txId: number) => {
     try {
       await apiFetch(`/api/transactions/${txId}`, { method: "DELETE" });
-      await loadAll(period);
+      await loadAll();
       if (selectedCatName) {
         await loadCategoryTransactions(selectedCatName);
       }
@@ -538,7 +521,7 @@ export const CategoriesDashboard: React.FC<{
       setMsg(okMsg);
       notifyFeedback("success", okMsg);
       setNewRuleKw("");
-      await loadAll(period);
+      await loadAll();
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menambah aturan.";
       setError(eMsg);
@@ -549,21 +532,12 @@ export const CategoriesDashboard: React.FC<{
   const handleDeleteRule = async (ruleId: number) => {
     try {
       await apiFetch(`/api/rules/${ruleId}`, { method: "DELETE" });
-      await loadAll(period);
+      await loadAll();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menghapus aturan.");
     }
   };
 
-  const totalExpenseAll = categories.reduce((acc, c) => acc + c.total_expense, 0);
-  const totalIncomeAll = categories.reduce((acc, c) => acc + c.total_income, 0);
-  const topExpenseCat = useMemo(() => {
-    return categories.reduce<CategoryDetail | null>((best, cur) => {
-      if (cur.total_expense <= 0) return best;
-      if (!best || cur.total_expense > best.total_expense) return cur;
-      return best;
-    }, null);
-  }, [categories]);
   const selectedCatObj = categories.find((c) => c.name === selectedCatName) || null;
 
   const categoryStylesMap = useMemo(() => {
@@ -668,12 +642,6 @@ export const CategoriesDashboard: React.FC<{
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] font-semibold uppercase tracking-wide text-slate-600">
                     Pratinjau Kartu Kategori
-                  </span>
-                  <span
-                    className="rounded-full px-2 py-0.5 font-mono text-[10px] font-bold text-white"
-                    style={{ backgroundColor: parseHexColor(cColor) || "#0F766E" }}
-                  >
-                    {parseHexColor(cColor) || "#0F766E"}
                   </span>
                 </div>
                 <div className="mt-2.5 flex items-center gap-3">
@@ -1333,97 +1301,27 @@ export const CategoriesDashboard: React.FC<{
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
             <h2 className="text-lg font-bold text-slate-900">
-              Dashboard Kategori &amp; Kustomisasi
+              Kategori
             </h2>
-            <p className="text-xs text-slate-600">
-              Klik kartu kategori untuk melihat semua transaksi di dalamnya, atau klik{" "}
-              <strong>Kustomisasi</strong> untuk memilih warna &amp;{" "}
-              <strong>{CATEGORY_ICON_TEMPLATES.length} template icon</strong> unik.
-            </p>
           </div>
-          <button
-            onClick={openCreateEditor}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-4 w-4" />
-            Tambah Kategori Baru
-          </button>
-        </div>
-
-        {/* Period & Sort Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 pt-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-semibold text-slate-500">Periode:</span>
-            {PERIOD_CHIPS.map((p) => (
-              <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={`whitespace-nowrap rounded-full px-3 py-1 text-xs font-semibold transition ${
-                  period === p
-                    ? "bg-teal-700 text-white"
-                    : "bg-slate-100 text-slate-700 hover:bg-slate-200"
-                }`}
-              >
-                {p}
-              </button>
-            ))}
-          </div>
-
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-slate-400" />
-              <input
-                value={catSearch}
-                onChange={(e) => setCatSearch(e.target.value)}
-                placeholder="Cari kategori..."
-                className="rounded-lg border border-slate-300 py-1.5 pl-8 pr-3 text-xs"
-              />
-            </div>
-            <select
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as "expense" | "count" | "name")}
-              className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700"
+            {categories.length > 1 && (
+              <button
+                type="button"
+                onClick={() => setReorderOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                <ArrowUpDown className="h-3.5 w-3.5" />
+                Atur Urutan
+              </button>
+            )}
+            <button
+              onClick={openCreateEditor}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
             >
-              <option value="expense">Urut: Pengeluaran Terbesar</option>
-              <option value="count">Urut: Transaksi Terbanyak</option>
-              <option value="name">Urut: Nama A–Z</option>
-            </select>
-          </div>
-        </div>
-
-        {/* 4 Summary KPI Cards */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="text-xs font-semibold text-slate-600">Total Kategori</div>
-            <div className="mt-1 text-xl font-bold text-slate-900">
-              {categories.length} Kategori
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-              <ArrowDownRight className="h-3.5 w-3.5 text-red-700" />
-              Total Pengeluaran ({period})
-            </div>
-            <div className="mt-1 text-xl font-bold text-red-700">
-              {formatIDR(totalExpenseAll)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="flex items-center gap-1 text-xs font-semibold text-slate-600">
-              <ArrowUpRight className="h-3.5 w-3.5 text-emerald-700" />
-              Total Pemasukan ({period})
-            </div>
-            <div className="mt-1 text-xl font-bold text-emerald-700">
-              {formatIDR(totalIncomeAll)}
-            </div>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-            <div className="text-xs font-semibold text-slate-600">Pengeluaran Terbesar</div>
-            <div className="mt-1 truncate text-base font-bold text-teal-800">
-              {topExpenseCat
-                ? `${topExpenseCat.name} (${topExpenseCat.expense_share_pct}%)`
-                : "Belum ada data"}
-            </div>
+              <Plus className="h-4 w-4" />
+              Tambah Kategori Baru
+            </button>
           </div>
         </div>
       </div>
@@ -1492,7 +1390,7 @@ export const CategoriesDashboard: React.FC<{
 
               <div className="mt-4">
                 <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
-                  {isIncomeOnly ? `Total Pemasukan (${period})` : `Total Pengeluaran (${period})`}
+                  {isIncomeOnly ? "Total Pemasukan" : "Total Pengeluaran"}
                 </div>
                 <div
                   className={`text-2xl font-extrabold ${
@@ -1584,17 +1482,13 @@ export const CategoriesDashboard: React.FC<{
                 className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
                 required
               />
-              <select
+              <OptionSelect
                 value={newRuleCat}
-                onChange={(e) => setNewRuleCat(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
-              >
-                {categories.map((c) => (
-                  <option key={c.name} value={c.name}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
+                onChange={setNewRuleCat}
+                options={categories.map((c) => ({ value: c.name, label: c.name }))}
+                title="Pilih Kategori Target"
+                ariaLabel="Kategori Target"
+              />
               <button
                 type="submit"
                 className="inline-flex items-center justify-center gap-1 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -1636,6 +1530,23 @@ export const CategoriesDashboard: React.FC<{
           </div>
         )}
       </div>
+
+      <ReorderListSheet
+        open={reorderOpen}
+        onClose={() => setReorderOpen(false)}
+        title="Atur Urutan Kategori"
+        items={categories.map((c) => ({
+          key: c.name,
+          label: c.name,
+          color: c.color || "#0F766E",
+          iconNode: <CategoryIcon icon={c.icon} className="h-4 w-4" />,
+        }))}
+        onSave={async (orderedNames) => {
+          await reorderCategoriesApi(orderedNames);
+          await loadAll();
+          notifyFeedback("success", "Urutan kategori diperbarui");
+        }}
+      />
     </div>
   );
 };

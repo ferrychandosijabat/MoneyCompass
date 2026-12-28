@@ -524,7 +524,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
       >
         <WalletPickerPage
-          title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Select wallet"}
+          title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Pilih Dompet"}
           wallets={walletItems}
           selectedWallet={selectedName}
           onSelect={(name) => {
@@ -551,7 +551,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
       >
         <CategoryPickerPage
-          title="Select Category"
+          title="Pilih Kategori"
           categories={mergedCategories}
           selectedCategory={category}
           selectedSubcategory={subcategory}

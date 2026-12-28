@@ -1,6 +1,19 @@
 import React, { useEffect, useState } from "react";
-import { Bell, CheckCircle2, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { apiFetch, fetchWallets, formatIDR, RecurringBill } from "../lib/api";
+import { Bell, CheckCircle2, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { CategoryIcon } from "../components/CategoryVisuals";
+import { OptionSelect } from "../components/OptionSelect";
+import { WalletPickerPage } from "../components/WalletPickerPage";
+import { WalletIcon } from "../components/WalletVisuals";
+import {
+  apiFetch,
+  CategoryDetail,
+  fetchCategoryDetails,
+  fetchWallets,
+  formatIDR,
+  RecurringBill,
+  WalletBalance,
+} from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
 import { useFormDraft } from "../lib/useFormDraft";
 
@@ -25,7 +38,9 @@ const FALLBACK_CATEGORIES = [
 export const RecurringBills: React.FC = () => {
   const [bills, setBills] = useState<RecurringBill[]>([]);
   const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
-  const [wallets, setWallets] = useState<string[]>(["BCA", "SeaBank", "GoPay", "Cash"]);
+  const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
+  const [walletList, setWalletList] = useState<WalletBalance[]>([]);
+  const [pickerView, setPickerView] = useState<null | "category" | "wallet">(null);
   const {
     draft: billDraft,
     setField: setBillField,
@@ -60,15 +75,19 @@ export const RecurringBills: React.FC = () => {
   const loadBills = async () => {
     setError(null);
     try {
-      const [res, walletList] = await Promise.all([
+      const [res, wals, cRes] = await Promise.all([
         apiFetch<{ items: RecurringBill[]; categories?: string[] }>("/api/bills"),
         fetchWallets(true).catch(() => []),
+        fetchCategoryDetails("Semua").catch(() => ({ details: [] as CategoryDetail[] })),
       ]);
       setBills(res.items);
-      if (walletList.length > 0) {
-        const wNames = walletList.map((w) => w.name);
-        setWallets(wNames);
+      if (wals.length > 0) {
+        setWalletList(wals);
+        const wNames = wals.map((w) => w.name);
         if (!wNames.includes(wallet)) setBillField("wallet", wNames[0]);
+      }
+      if (cRes.details && cRes.details.length > 0) {
+        setCatDetails(cRes.details);
       }
       if (res.categories && res.categories.length > 0) {
         setCategories(res.categories);
@@ -162,13 +181,44 @@ export const RecurringBills: React.FC = () => {
       return;
     }
     const dueCount = bills.filter((b) => b.days_until_due <= b.auto_remind_days).length;
-    new Notification("LokaFin Tagihan Rutin", {
+    new Notification("Money Compass Tagihan Rutin", {
       body:
         dueCount > 0
           ? `Ada ${dueCount} tagihan mendekati atau melewati jatuh tempo.`
           : "Semua tagihan rutin aman terjadwal.",
     });
   };
+
+  if (pickerView === "category") {
+    return (
+      <CategoryPickerPage
+        title="Pilih Kategori"
+        categories={catDetails}
+        selectedCategory={category}
+        allowSubcategories={false}
+        onSelect={(catName) => {
+          setBillField("category", catName);
+          setPickerView(null);
+        }}
+        onBack={() => setPickerView(null)}
+      />
+    );
+  }
+
+  if (pickerView === "wallet") {
+    return (
+      <WalletPickerPage
+        title="Pilih Dompet"
+        wallets={walletList}
+        selectedWallet={wallet}
+        onSelect={(wName) => {
+          setBillField("wallet", wName);
+          setPickerView(null);
+        }}
+        onBack={() => setPickerView(null)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -217,36 +267,55 @@ export const RecurringBills: React.FC = () => {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori</label>
-          <select
-            value={category}
-            onChange={(e) => setBillField("category", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            required
+          <button
+            type="button"
+            onClick={() => setPickerView("category")}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
           >
-            {categories.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-            <option value="__UNLISTED__">
-              Belum ada di daftar (Otomatis &rarr; Others)
-            </option>
-          </select>
+            <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                style={{
+                  backgroundColor:
+                    catDetails.find((c) => c.name === category)?.color || "#0F766E",
+                }}
+              >
+                <CategoryIcon
+                  icon={catDetails.find((c) => c.name === category)?.icon || "tag"}
+                  className="h-3 w-3"
+                />
+              </span>
+              <span className="truncate">
+                {category === "__UNLISTED__" ? "Others" : category}
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Dompet Default</label>
-          <select
-            value={wallet}
-            onChange={(e) => setBillField("wallet", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            required
+          <button
+            type="button"
+            onClick={() => setPickerView("wallet")}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
           >
-            {Array.from(new Set([...wallets, ...(wallet ? [wallet] : [])])).map((w) => (
-              <option key={w} value={w}>
-                {w}
-              </option>
-            ))}
-          </select>
+            <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                style={{
+                  backgroundColor:
+                    walletList.find((w) => w.name === wallet)?.color || "#0F766E",
+                }}
+              >
+                <WalletIcon
+                  icon={walletList.find((w) => w.name === wallet)?.icon || "wallet"}
+                  className="h-3 w-3"
+                />
+              </span>
+              <span className="truncate">{wallet}</span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Estimasi (IDR)</label>
@@ -262,17 +331,20 @@ export const RecurringBills: React.FC = () => {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Frekuensi</label>
-          <select
+          <OptionSelect
             value={frequency}
-            onChange={(e) =>
-              setBillField("frequency", e.target.value as "MONTHLY" | "WEEKLY" | "YEARLY")
+            onChange={(val) =>
+              setBillField("frequency", val as "MONTHLY" | "WEEKLY" | "YEARLY")
             }
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="MONTHLY">MONTHLY</option>
-            <option value="WEEKLY">WEEKLY</option>
-            <option value="YEARLY">YEARLY</option>
-          </select>
+            options={[
+              { value: "MONTHLY", label: "Bulanan (Monthly)" },
+              { value: "WEEKLY", label: "Mingguan (Weekly)" },
+              { value: "YEARLY", label: "Tahunan (Yearly)" },
+            ]}
+            title="Pilih Frekuensi Tagihan"
+            ariaLabel="Frekuensi Tagihan"
+            className="w-full py-2 text-sm"
+          />
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Rutin (1-31)</label>

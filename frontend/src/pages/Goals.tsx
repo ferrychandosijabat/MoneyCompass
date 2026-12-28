@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, Plus, Target, Trash2 } from "lucide-react";
 import { ColorPickerPanel } from "../components/ColorPalette";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   contributeGoalApi,
   createGoalApi,
@@ -64,6 +65,7 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
   const [contribMap, setContribMap] = useState<Record<number, string>>({});
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [pendingDeleteGoalId, setPendingDeleteGoalId] = useState<number | null>(null);
 
   const load = async () => {
     try {
@@ -129,10 +131,16 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
     }
   };
 
-  const handleDelete = async (goalId: number) => {
-    if (!window.confirm("Hapus goal ini?")) return;
+  const handleDelete = (goalId: number) => {
+    setPendingDeleteGoalId(goalId);
+  };
+
+  const confirmDeleteGoal = async () => {
+    if (pendingDeleteGoalId === null) return;
+    const id = pendingDeleteGoalId;
+    setPendingDeleteGoalId(null);
     try {
-      await deleteGoalApi(goalId);
+      await deleteGoalApi(id);
       notifyFeedback("success", "Goal berhasil dihapus.");
       await load();
     } catch (e) {
@@ -340,6 +348,16 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
           ))}
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteGoalId !== null}
+        title="Hapus Goal?"
+        description="Goal ini akan dihapus permanen. Lanjutkan?"
+        confirmLabel="Hapus"
+        danger
+        onConfirm={confirmDeleteGoal}
+        onCancel={() => setPendingDeleteGoalId(null)}
+      />
     </div>
   );
 };

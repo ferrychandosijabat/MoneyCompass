@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { Camera, FileSpreadsheet, Image as ImageIcon, Save, Trash2, Upload } from "lucide-react";
 import { apiFetch, fetchCategories, fetchWallets, formatIDR, StagingRow } from "../lib/api";
+import { OptionSelect } from "../components/OptionSelect";
 import { notifyFeedback } from "../lib/feedback";
 import {
   compressReceiptForAttachment,
@@ -274,20 +275,17 @@ export const StagingImport: React.FC = () => {
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Dompet Default (OCR/PDF)
             </label>
-            <select
+            <OptionSelect
               value={defaultWallet}
-              onChange={(e) => {
-                setDefaultWallet(e.target.value);
-                setLastWallet(e.target.value);
+              onChange={(val) => {
+                setDefaultWallet(val);
+                setLastWallet(val);
               }}
-              className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            >
-              {knownWallets.map((w) => (
-                <option key={w} value={w}>
-                  {w}
-                </option>
-              ))}
-            </select>
+              options={knownWallets.map((w) => ({ value: w, label: w }))}
+              title="Pilih Dompet Default"
+              ariaLabel="Dompet Default"
+              className="w-full py-2 text-sm"
+            />
           </div>
           <div className="flex items-end pb-2">
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
@@ -507,19 +505,21 @@ export const StagingImport: React.FC = () => {
                     }
                     className="rounded border border-slate-300 bg-white px-2 py-1.5 text-right text-xs font-bold"
                   />
-                  <select
+                  <OptionSelect
                     value={r.type}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       updateRow(idx, {
-                        type: e.target.value as "Expense" | "Income" | "Transfer",
+                        type: val as "Expense" | "Income" | "Transfer",
                       })
                     }
-                    className="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                  >
-                    <option value="Expense">Expense</option>
-                    <option value="Income">Income</option>
-                    <option value="Transfer">Transfer</option>
-                  </select>
+                    options={[
+                      { value: "Expense", label: "Expense" },
+                      { value: "Income", label: "Income" },
+                      { value: "Transfer", label: "Transfer" },
+                    ]}
+                    title="Pilih Tipe"
+                    className="py-1.5"
+                  />
                   <input
                     value={r.wallet_raw}
                     onChange={(e) => updateRow(idx, { wallet_raw: e.target.value })}
@@ -528,19 +528,18 @@ export const StagingImport: React.FC = () => {
                   />
                 </div>
                 {r.type !== "Transfer" && (
-                  <select
+                  <OptionSelect
                     value={r.category}
-                    onChange={(e) => updateRow(idx, { category: e.target.value })}
-                    className="w-full rounded border border-slate-300 bg-white px-2 py-1.5 text-xs"
-                  >
-                    {Array.from(
+                    onChange={(val) => updateRow(idx, { category: val })}
+                    options={Array.from(
                       new Set([...knownCategories, ...(r.category ? [r.category] : []), "Others"])
-                    ).map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat === "Others" ? "Others (Lainnya)" : cat}
-                      </option>
-                    ))}
-                  </select>
+                    ).map((cat) => ({
+                      value: cat,
+                      label: cat === "Others" ? "Others (Lainnya)" : cat,
+                    }))}
+                    title="Pilih Kategori"
+                    className="w-full py-1.5"
+                  />
                 )}
                 <textarea
                   rows={2}
@@ -568,7 +567,7 @@ export const StagingImport: React.FC = () => {
                   <th className="px-2 py-2">Category</th>
                   <th className="px-2 py-2">Amount</th>
                   <th className="px-2 py-2">Memo</th>
-                  <th className="px-2 py-2">Wallet</th>
+                  <th className="px-2 py-2">Dompet</th>
                   <th className="px-2 py-2">Hapus</th>
                 </tr>
               </thead>
@@ -608,31 +607,33 @@ export const StagingImport: React.FC = () => {
                       />
                     </td>
                     <td className="px-2 py-1.5">
-                      <select
+                      <OptionSelect
                         value={r.type}
-                        onChange={(e) =>
+                        onChange={(val) =>
                           updateRow(idx, {
-                            type: e.target.value as "Expense" | "Income" | "Transfer",
+                            type: val as "Expense" | "Income" | "Transfer",
                           })
                         }
-                        className="rounded border border-slate-300 px-1.5 py-1 text-xs"
-                      >
-                        <option value="Expense">Expense</option>
-                        <option value="Income">Income</option>
-                        <option value="Transfer">Transfer</option>
-                      </select>
+                        options={[
+                          { value: "Expense", label: "Expense" },
+                          { value: "Income", label: "Income" },
+                          { value: "Transfer", label: "Transfer" },
+                        ]}
+                        title="Pilih Tipe"
+                        className="py-1"
+                      />
                     </td>
                     <td className="px-2 py-1.5">
                       {r.type === "Transfer" ? (
-                        <select
+                        <OptionSelect
                           value="Transfer"
+                          onChange={() => {}}
+                          options={[{ value: "Transfer", label: "Transfer" }]}
                           disabled
-                          className="w-44 rounded border border-slate-300 bg-slate-100 px-2 py-1 text-xs"
-                        >
-                          <option value="Transfer">Transfer</option>
-                        </select>
+                          className="w-44 py-1"
+                        />
                       ) : (
-                        <select
+                        <OptionSelect
                           value={
                             knownCategories.includes(r.category)
                               ? r.category
@@ -640,24 +641,20 @@ export const StagingImport: React.FC = () => {
                               ? r.category
                               : "Others"
                           }
-                          title={r.category}
-                          onChange={(e) =>
-                            updateRow(idx, { category: e.target.value })
-                          }
-                          className="w-44 rounded border border-slate-300 bg-white px-2 py-1 text-xs"
-                        >
-                          {Array.from(
+                          onChange={(val) => updateRow(idx, { category: val })}
+                          options={Array.from(
                             new Set([
                               ...knownCategories,
                               ...(r.category ? [r.category] : []),
                               "Others",
                             ])
-                          ).map((cat) => (
-                            <option key={cat} value={cat}>
-                              {cat === "Others" ? "Others (Lainnya)" : cat}
-                            </option>
-                          ))}
-                        </select>
+                          ).map((cat) => ({
+                            value: cat,
+                            label: cat === "Others" ? "Others (Lainnya)" : cat,
+                          }))}
+                          title="Pilih Kategori"
+                          className="w-44 py-1"
+                        />
                       )}
                     </td>
                     <td className="px-2 py-1.5">

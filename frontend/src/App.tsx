@@ -60,7 +60,7 @@ const TABS = [
   { id: "dashboard", label: "Transaction", icon: LayoutDashboard },
   { id: "calendar", label: "Calendar", icon: CalendarDays },
   { id: "statistic", label: "Statistic", icon: BarChart3 },
-  { id: "wallets", label: "Wallet", icon: Wallet },
+  { id: "wallets", label: "Dompet", icon: Wallet },
   { id: "categories", label: "Kategori", icon: Tag },
   { id: "budgets", label: "Budgets", icon: PieChart },
   { id: "goals", label: "Goals", icon: Target },
@@ -112,6 +112,9 @@ function AppShell() {
   } | null>(null);
   const [txRefreshToken, setTxRefreshToken] = useState(0);
 
+  const tabHistoryRef = useRef<string[]>([]);
+  const lastBackToastAtRef = useRef<number>(0);
+
   useEffect(() => {
     setTxView(null);
   }, [tab]);
@@ -120,7 +123,8 @@ function AppShell() {
     setTxView(null);
     setAddMenuOpen(false);
     setQuickOpen(false);
-    if (nextTab !== tab && nextTab !== "dashboard") {
+    if (nextTab !== tab) {
+      tabHistoryRef.current.push(tab);
       try {
         window.history.pushState({ mcTab: nextTab }, "");
       } catch {
@@ -129,6 +133,16 @@ function AppShell() {
     }
     setTab(nextTab);
   };
+
+  // Ensure a root history sentinel exists so the first Back at root shows the exit toast
+  useEffect(() => {
+    try {
+      window.history.replaceState({ mcRoot: true }, "");
+      window.history.pushState({ mcRootGuard: true }, "");
+    } catch {
+      // ignore
+    }
+  }, []);
 
   // Push history entry when opening overlays/subpages so Android Back button steps back instead of exiting
   useEffect(() => {
@@ -163,9 +177,28 @@ function AppShell() {
       const ev = new CustomEvent("mc-back", { cancelable: true });
       const notHandled = window.dispatchEvent(ev);
       if (!notHandled) return;
+
+      if (tabHistoryRef.current.length > 0) {
+        const prevTab = tabHistoryRef.current.pop()!;
+        setTab(prevTab);
+        return;
+      }
       if (tab !== "dashboard") {
         setTab("dashboard");
+        return;
       }
+      // At root (Transaction): require double-back within 2.2s to exit
+      const now = Date.now();
+      if (now - lastBackToastAtRef.current < 2200) {
+        return;
+      }
+      lastBackToastAtRef.current = now;
+      try {
+        window.history.pushState({ mcRootGuard: true }, "");
+      } catch {
+        // ignore
+      }
+      notifyFeedback("info", "Tekan kembali sekali lagi untuk keluar aplikasi");
     };
     window.addEventListener("popstate", onPopState);
     return () => window.removeEventListener("popstate", onPopState);
@@ -890,7 +923,7 @@ function AppShell() {
             }`}
           >
             <Wallet className="h-5 w-5" />
-            <span>Wallet</span>
+            <span>Dompet</span>
           </button>
         </div>
       </nav>

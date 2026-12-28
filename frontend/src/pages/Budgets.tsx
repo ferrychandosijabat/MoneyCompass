@@ -1,12 +1,15 @@
 import React, { useEffect, useState } from "react";
-import { Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronRight, Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import {
   apiFetch,
   BudgetStatusResponse,
+  CategoryDetail,
   createCategory,
   currentMonthKey,
+  fetchCategoryDetails,
   formatIDR,
 } from "../lib/api";
 import { useTheme } from "../lib/theme";
@@ -43,6 +46,8 @@ export const Budgets: React.FC = () => {
   const { isDark } = useTheme();
   const [monthKey, setMonthKey] = useState<string>(currentMonthKey());
   const [data, setData] = useState<BudgetStatusResponse | null>(null);
+  const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
+  const [catPickerOpen, setCatPickerOpen] = useState(false);
   const {
     draft: budgetDraft,
     setField: setBudgetField,
@@ -75,10 +80,14 @@ export const Budgets: React.FC = () => {
   const loadBudgets = async (mk = monthKey) => {
     setError(null);
     try {
-      const res = await apiFetch<BudgetStatusResponse>(
-        `/api/budgets?month=${encodeURIComponent(mk)}`
-      );
+      const [res, cRes] = await Promise.all([
+        apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(mk)}`),
+        fetchCategoryDetails("Semua").catch(() => ({ details: [] as CategoryDetail[] })),
+      ]);
       setData(res);
+      if (cRes.details && cRes.details.length > 0) {
+        setCatDetails(cRes.details);
+      }
       if (res.categories && res.categories.length > 0) {
         if (category !== "__UNLISTED__" && !res.categories.includes(category)) {
           setBudgetField("category", res.categories[0]);
@@ -200,6 +209,22 @@ export const Budgets: React.FC = () => {
     }
   };
 
+  if (catPickerOpen) {
+    return (
+      <CategoryPickerPage
+        title="Pilih Kategori"
+        categories={catDetails}
+        selectedCategory={category}
+        allowSubcategories={false}
+        onSelect={(catName) => {
+          setBudgetField("category", catName);
+          setCatPickerOpen(false);
+        }}
+        onBack={() => setCatPickerOpen(false)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -293,21 +318,36 @@ export const Budgets: React.FC = () => {
               </button>
             </div>
           )}
-          <select
-            value={category}
-            onChange={(e) => setBudgetField("category", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-            required
+          <button
+            type="button"
+            onClick={() => setCatPickerOpen(true)}
+            className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
           >
-            {categoryOptions.map((cat) => (
-              <option key={cat} value={cat}>
-                {cat}
-              </option>
-            ))}
-            <option value="__UNLISTED__">
-              Belum ada di daftar (Otomatis &rarr; Others)
-            </option>
-          </select>
+            <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+              <span
+                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                style={{
+                  backgroundColor:
+                    catDetails.find((c) => c.name === category)?.color ||
+                    data?.category_styles?.[category]?.color ||
+                    "#0F766E",
+                }}
+              >
+                <CategoryIcon
+                  icon={
+                    catDetails.find((c) => c.name === category)?.icon ||
+                    data?.category_styles?.[category]?.icon ||
+                    "tag"
+                  }
+                  className="h-3 w-3"
+                />
+              </span>
+              <span className="truncate">
+                {category === "__UNLISTED__" ? "Others" : category}
+              </span>
+            </span>
+            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+          </button>
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">

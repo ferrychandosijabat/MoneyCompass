@@ -1,5 +1,6 @@
 import React from "react";
 import { RotateCcw, Search } from "lucide-react";
+import { OptionSelect } from "./OptionSelect";
 
 interface TransactionHistoryFilterBarProps {
   search: string;
@@ -24,10 +25,17 @@ export const TransactionHistoryFilterBar: React.FC<
   hasExtraFilter = false,
   onApply,
   onReset,
-  placeholder = "Cari memo...",
+  placeholder = "Cari memo, dompet, kategori...",
 }) => {
   const isFiltered =
     search.trim().length > 0 || txType !== "Semua" || hasExtraFilter;
+
+  const typeOptions = [
+    { value: "Semua", label: "Semua Tipe" },
+    { value: "Expense", label: "Expense" },
+    { value: "Income", label: "Income" },
+    ...(includeTransfer ? [{ value: "Transfer", label: "Transfer" }] : []),
+  ];
 
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -40,20 +48,17 @@ export const TransactionHistoryFilterBar: React.FC<
             if (e.key === "Enter") onApply();
           }}
           placeholder={placeholder}
-          className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-2.5 text-xs sm:w-48"
+          className="w-full rounded-lg border border-slate-300 py-1.5 pl-8 pr-2.5 text-xs sm:w-52"
         />
       </div>
-      <select
+      <OptionSelect
         value={txType}
-        onChange={(e) => onTxTypeChange(e.target.value)}
-        aria-label="Filter tipe transaksi"
-        className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"
-      >
-        <option value="Semua">Semua Tipe</option>
-        <option value="Expense">Expense</option>
-        <option value="Income">Income</option>
-        {includeTransfer && <option value="Transfer">Transfer</option>}
-      </select>
+        onChange={onTxTypeChange}
+        options={typeOptions}
+        title="Filter Tipe Transaksi"
+        ariaLabel="Filter tipe transaksi"
+        className="py-1.5"
+      />
       <button
         type="button"
         onClick={onApply}

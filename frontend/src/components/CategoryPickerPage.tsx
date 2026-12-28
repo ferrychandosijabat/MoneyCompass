@@ -18,7 +18,7 @@ interface CategoryPickerPageProps {
 }
 
 export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
-  title = "Select Category",
+  title = "Pilih Kategori",
   categories,
   selectedCategory,
   selectedSubcategory = "",

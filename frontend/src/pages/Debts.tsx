@@ -1,6 +1,16 @@
 import React, { useEffect, useState } from "react";
-import { Plus, RotateCcw, Trash2 } from "lucide-react";
-import { apiFetch, DebtItem, DebtsSummary, fetchWallets, formatIDR } from "../lib/api";
+import { ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { OptionSelect } from "../components/OptionSelect";
+import { WalletPickerPage } from "../components/WalletPickerPage";
+import { WalletIcon } from "../components/WalletVisuals";
+import {
+  apiFetch,
+  DebtItem,
+  DebtsSummary,
+  fetchWallets,
+  formatIDR,
+  WalletBalance,
+} from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
 import { confirmIfDirty, useFormDraft } from "../lib/useFormDraft";
 
@@ -13,7 +23,8 @@ const DEBT_BADGE: Record<string, string> = {
 export const Debts: React.FC = () => {
   const [filterType, setFilterType] = useState<"ALL" | "DEBT_OWED" | "RECEIVABLE">("ALL");
   const [items, setItems] = useState<DebtItem[]>([]);
-  const [wallets, setWallets] = useState<string[]>(["BCA", "SeaBank", "GoPay", "Cash", "Uang Testing"]);
+  const [walletList, setWalletList] = useState<WalletBalance[]>([]);
+  const [walletPickerOpen, setWalletPickerOpen] = useState(false);
   const [summary, setSummary] = useState<DebtsSummary | null>(null);
 
   // New debt form with scoped localStorage draft persistence
@@ -57,14 +68,14 @@ export const Debts: React.FC = () => {
     setError(null);
     try {
       const q = ft === "ALL" ? "" : `?debt_type=${encodeURIComponent(ft)}`;
-      const [res, walletList] = await Promise.all([
+      const [res, wals] = await Promise.all([
         apiFetch<{ items: DebtItem[]; summary: DebtsSummary }>(`/api/debts${q}`),
         fetchWallets(true).catch(() => []),
       ]);
       setItems(res.items);
       setSummary(res.summary);
-      if (walletList.length > 0) {
-        setWallets(walletList.map((w) => w.name));
+      if (wals.length > 0) {
+        setWalletList(wals);
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat hutang/piutang.");
@@ -148,6 +159,22 @@ export const Debts: React.FC = () => {
       notifyFeedback("error", eMsg);
     }
   };
+
+  if (walletPickerOpen) {
+    return (
+      <WalletPickerPage
+        title="Pilih Dompet"
+        wallets={walletList}
+        selectedWallet={payWallet}
+        onSelect={(wName) => {
+          setPayWallet(wName);
+          setPayDirty(true);
+          setWalletPickerOpen(false);
+        }}
+        onBack={() => setWalletPickerOpen(false)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
@@ -237,16 +264,19 @@ export const Debts: React.FC = () => {
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Tipe Entitas</label>
-          <select
+          <OptionSelect
             value={debtType}
-            onChange={(e) =>
-              setDebtField("debtType", e.target.value as "DEBT_OWED" | "RECEIVABLE")
+            onChange={(val) =>
+              setDebtField("debtType", val as "DEBT_OWED" | "RECEIVABLE")
             }
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-          >
-            <option value="RECEIVABLE">RECEIVABLE (Piutang / Talangan)</option>
-            <option value="DEBT_OWED">DEBT_OWED (Hutang / Cicilan)</option>
-          </select>
+            options={[
+              { value: "RECEIVABLE", label: "Piutang / Talangan (Receivable)" },
+              { value: "DEBT_OWED", label: "Hutang / Cicilan (Debt Owed)" },
+            ]}
+            title="Pilih Tipe Entitas"
+            ariaLabel="Tipe Entitas"
+            className="w-full py-2 text-sm"
+          />
         </div>
         <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Pihak Terkait</label>
@@ -329,21 +359,28 @@ export const Debts: React.FC = () => {
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Dompet</label>
-              <select
-                value={payWallet}
-                onChange={(e) => {
-                  setPayWallet(e.target.value);
-                  setPayDirty(true);
-                }}
-                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"
-                required
+              <button
+                type="button"
+                onClick={() => setWalletPickerOpen(true)}
+                className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
               >
-                {Array.from(new Set([...wallets, ...(payWallet ? [payWallet] : [])])).map((w) => (
-                  <option key={w} value={w}>
-                    {w}
-                  </option>
-                ))}
-              </select>
+                <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+                  <span
+                    className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                    style={{
+                      backgroundColor:
+                        walletList.find((w) => w.name === payWallet)?.color || "#0F766E",
+                    }}
+                  >
+                    <WalletIcon
+                      icon={walletList.find((w) => w.name === payWallet)?.icon || "wallet"}
+                      className="h-3 w-3"
+                    />
+                  </span>
+                  <span className="truncate">{payWallet}</span>
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+              </button>
             </div>
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Catatan</label>
