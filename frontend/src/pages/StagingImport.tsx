@@ -116,17 +116,43 @@ export const StagingImport: React.FC = () => {
     setError(null);
     setMsg(null);
     try {
-      const fd = new FormData();
-      Array.from(files).forEach((f) => fd.append("files", f));
-      fd.append("default_wallet", defaultWallet);
-      fd.append("save_archive", String(saveArchive));
-
-      const res = await apiFetch<{ items: StagingRow[]; summaries: string[] }>(
-        "/api/ingest/parse",
-        { method: "POST", body: fd }
+      const allFiles = Array.from(files);
+      const imageFiles = allFiles.filter(
+        (f) => /\.(png|jpe?g|webp)$/i.test(f.name) || f.type.startsWith("image/")
       );
-      setRows(res.items);
-      setSummaries(res.summaries);
+      const docFiles = allFiles.filter((f) => !imageFiles.includes(f));
+
+      const nextItems: StagingRow[] = [];
+      const nextSummaries: string[] = [];
+
+      if (docFiles.length > 0) {
+        const fd = new FormData();
+        docFiles.forEach((f) => fd.append("files", f));
+        fd.append("default_wallet", defaultWallet);
+        fd.append("save_archive", String(saveArchive));
+
+        const res = await apiFetch<{ items: StagingRow[]; summaries: string[] }>(
+          "/api/ingest/parse",
+          { method: "POST", body: fd }
+        );
+        nextItems.push(...res.items);
+        nextSummaries.push(...res.summaries);
+      }
+
+      for (const imgFile of imageFiles) {
+        const res = await processReceiptImageFile(
+          imgFile,
+          defaultWallet,
+          saveArchive
+        );
+        nextItems.push(...res.items);
+        nextSummaries.push(
+          `OCR ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`
+        );
+      }
+
+      setRows(nextItems);
+      setSummaries(nextSummaries);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memproses dokumen.");
     } finally {

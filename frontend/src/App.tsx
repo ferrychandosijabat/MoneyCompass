@@ -26,7 +26,6 @@ import {
 } from "lucide-react";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { QuickEntrySheet } from "./components/QuickEntrySheet";
-import { processReceiptImageFile } from "./lib/receiptOcr";
 import {
   AccountItem,
   apiFetch,
@@ -35,13 +34,11 @@ import {
   fetchAccounts,
   fetchPreferences,
   Preferences,
-  StagingRow,
   TransactionRow,
 } from "./lib/api";
 import { flushOfflineQueue, getOfflineQueue } from "./lib/offlineQueue";
 import { useReviewMode } from "./lib/reviewMode";
 import { ThemeProvider, useTheme } from "./lib/theme";
-import { getLastWallet } from "./lib/useFormDraft";
 import { Account, AuthState } from "./pages/Account";
 import { Budgets } from "./pages/Budgets";
 import { CalendarView } from "./pages/CalendarView";
@@ -173,10 +170,6 @@ function AppShell() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [addMenuOpen, quickOpen, txView, tab]);
   const [quickDefaultDate, setQuickDefaultDate] = useState<string | undefined>(undefined);
-  const [quickOcrBusy, setQuickOcrBusy] = useState(false);
-  const [quickOcrToast, setQuickOcrToast] = useState<string | null>(null);
-  const quickCamRef = useRef<HTMLInputElement | null>(null);
-  const quickGalleryRef = useRef<HTMLInputElement | null>(null);
 
   const countPendingItems = () => {
     try {
@@ -363,52 +356,6 @@ function AppShell() {
     await checkAuth();
   };
 
-  const handleMobileQuickCamera = async (files: FileList | null) => {
-    if (!files || files.length === 0) return;
-    setQuickOcrBusy(true);
-    setQuickOcrToast("Memproses foto struk...");
-    try {
-      const res = await processReceiptImageFile(
-        files[0],
-        getLastWallet("BCA"),
-        false
-      );
-
-      let existingRows: StagingRow[] = [];
-      let existingSummaries: string[] = [];
-      try {
-        const raw = localStorage.getItem(STAGING_SESSION_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (Array.isArray(parsed.rows)) existingRows = parsed.rows;
-          if (Array.isArray(parsed.summaries)) existingSummaries = parsed.summaries;
-        }
-      } catch {
-        // ignore corrupted staging cache
-      }
-
-      const nextSummary = `OCR Cepat ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`;
-      localStorage.setItem(
-        STAGING_SESSION_KEY,
-        JSON.stringify({
-          rows: [...res.items, ...existingRows],
-          summaries: [nextSummary, ...existingSummaries],
-        })
-      );
-      window.dispatchEvent(new CustomEvent("lokafin-staging-updated"));
-      setTab("import");
-      setQuickOcrToast(`Berhasil! ${res.items.length} baris masuk ke Staging Review.`);
-      setTimeout(() => setQuickOcrToast(null), 3500);
-    } catch (err) {
-      setQuickOcrToast(err instanceof Error ? err.message : "Gagal memproses foto struk.");
-      setTimeout(() => setQuickOcrToast(null), 4000);
-    } finally {
-      setQuickOcrBusy(false);
-      if (quickCamRef.current) quickCamRef.current.value = "";
-      if (quickGalleryRef.current) quickGalleryRef.current.value = "";
-    }
-  };
-
   if (authRequired && !authenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
@@ -472,23 +419,6 @@ function AppShell() {
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900">
-      {/* Hidden Quick Receipt Camera & Gallery inputs for Mobile */}
-      <input
-        ref={quickCamRef}
-        type="file"
-        accept="image/*"
-        capture="environment"
-        onChange={(e) => handleMobileQuickCamera(e.target.files)}
-        className="hidden"
-      />
-      <input
-        ref={quickGalleryRef}
-        type="file"
-        accept="image/*"
-        onChange={(e) => handleMobileQuickCamera(e.target.files)}
-        className="hidden"
-      />
-
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex items-center gap-2.5">
@@ -746,10 +676,10 @@ function AppShell() {
 
       <FeedbackHost />
 
-      {(quickOcrToast || syncNotice) && (
+      {syncNotice && (
         <div className="mx-auto max-w-7xl px-4 pt-3">
           <div className="rounded-lg border border-teal-300 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-sm">
-            {quickOcrToast || syncNotice}
+            {syncNotice}
           </div>
         </div>
       )}
@@ -858,8 +788,6 @@ function AppShell() {
           setQuickOpen(false);
           setQuickDefaultDate(undefined);
         }}
-        onOpenCamera={() => quickCamRef.current?.click()}
-        onOpenGallery={() => quickGalleryRef.current?.click()}
         onSuccess={(notice) => {
           setSyncNotice(notice);
           setTimeout(() => setSyncNotice(null), 3500);
@@ -943,7 +871,6 @@ function AppShell() {
 
           <button
             type="button"
-            disabled={quickOcrBusy}
             onClick={() => setAddMenuOpen((v) => !v)}
             title="Tambah Transaksi"
             aria-label="Tambah Transaksi"

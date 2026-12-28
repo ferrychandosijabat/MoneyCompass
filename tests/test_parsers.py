@@ -12,7 +12,7 @@ from app.database import init_db, insert_transactions
 from app.parsers import bca_statement_parser, seabank_statement_parser
 from app.parsers.ocr_engine import parse_receipt_image, warmup_ocr
 from app.parsers.pdf_parser import parse_pdf_statement
-from app.parsers.receipt_regex import extract_datetime_id, parse_rupiah_amount
+from app.parsers.receipt_regex import extract_datetime_id, extract_receipt_fields, parse_rupiah_amount
 
 
 def test_parse_rupiah_amount_variants() -> None:
@@ -152,3 +152,136 @@ def test_scanned_pdf_ocr_fallback(tmp_path: Path) -> None:
     assert rows[0]["amount"] == -15000.0
     assert rows[0]["wallet_raw"] == "BCA"
     assert rows[0]["category"] == "Transportasi"
+
+
+def test_real_receipt_layouts_astro_alfamart_grabfood() -> None:
+    # 1. Astro e-commerce receipt
+    astro_lines = [
+        "Pesanan",
+        "BCAVirtualAccount",
+        "MetodePembayaran",
+        "INV/AS/20260906/591/2852850/56193861",
+        "Pengiriman",
+        "45menit-1jam",
+        "1x",
+        "Rp78.300",
+        "SetraRamosBerasPremiumAstroGoods5kg",
+        "(Rp80.800)",
+        "Rp23.200",
+        "REFILLAQUAMineralWaterGalon19liter",
+        "Rp110.800Rp108.300",
+        "Total Harga Barang",
+        "Rp3.000",
+        "Total Biaya Layanan",
+        "Rp15.000 Rp5.000",
+        "Total Ongkir",
+        "-Rp5.000",
+        "GRATISONGKIR",
+        "Total",
+        "Rp111.300",
+    ]
+    astro = extract_receipt_fields(astro_lines, default_wallet="GoPay")
+    assert astro["amount"] == -111300.0
+    assert astro["wallet_raw"] == "BCA"
+    assert astro["timestamp"] == "2026-09-06 00:00:00"
+    assert "SetraRamos" in astro["memo"]
+
+    # 2. Alfamart / Alfagift digital receipt
+    alfa_lines = [
+        "Alfamart",
+        "ALFAMARTRAYAKEMBANGAN/081294655460",
+        "TotalItem",
+        "59,300",
+        "5",
+        "4,200",
+        "Total Disc.",
+        "TotalBelanja",
+        "55,100",
+        "QRISCPMBCA",
+        "Kembalian",
+        "0",
+        "Tgl.05-12-202617:57:06V.2026.9.2",
+        "1949poinAndaakanexpiredpada",
+        "31-Dec-2026",
+        "VoucherRp50.000",
+        "belanja minRp750.000",
+    ]
+    alfa = extract_receipt_fields(alfa_lines, default_wallet="GoPay")
+    assert alfa["amount"] == -55100.0
+    assert alfa["wallet_raw"] == "BCA"
+    assert alfa["timestamp"] == "2026-12-05 17:57:06"
+    assert alfa["memo"] == "Alfamart"
+
+    # 3. GrabFood Order Summary (2-column OCR where amount precedes label)
+    grab_lines = [
+        "5:18M-",
+        "13Dec2026,11:25AM",
+        "35.9C",
+        "OrderSummary",
+        "BangorSultan",
+        "56.500",
+        "1x",
+        "BangorSausage",
+        "30.500",
+        "1x",
+        "Subtotal",
+        "Rp106.500",
+        "Incl.Tax",
+        "9.682",
+        "Delivery fee",
+        "11.000",
+        "Platformfee",
+        "4.000",
+        "-10.000",
+        "Rp10.000 off delivery",
+        "-50.000",
+        "50%off(uptoRp50.000)",
+        "Rp68.000",
+        "Total (incl.tax)",
+        "Contact Grab",
+    ]
+    grab = extract_receipt_fields(grab_lines, default_wallet="GoPay")
+    assert grab["amount"] == -68000.0
+    assert grab["timestamp"] == "2026-12-13 11:25:00"
+    assert "BangorSultan" in grab["memo"]
+
+
+def test_ingest_ocr_text_endpoint(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.api.main import app
+
+    db_path = tmp_path / "ocr_text_api.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    init_db(db_path)
+
+    raw_text = "\n".join(
+        [
+            "Alfamart",
+            "TotalItem",
+            "59,300",
+            "TotalBelanja",
+            "55,100",
+            "QRISCPMBCA",
+            "Tgl.05-12-202617:57:06V.2026.9.2",
+        ]
+    )
+    with TestClient(app) as client:
+        res = client.post(
+            "/api/ingest/ocr-text",
+            json={
+                "raw_text": raw_text,
+                "filename": "alfagift.jpg",
+                "default_wallet": "GoPay",
+                "elapsed_ms": 420,
+            },
+        )
+    assert res.status_code == 200
+    data = res.json()
+    assert len(data["items"]) == 1
+    item = data["items"][0]
+    assert item["amount"] == -55100.0
+    assert item["wallet_raw"] == "BCA"
+    assert item["category"] == "Belanja"
+    assert item["memo"] == "Alfamart"
+    assert item["date_display"] == "12/05/2026, 5:57 PM"

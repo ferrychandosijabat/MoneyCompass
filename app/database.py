@@ -308,6 +308,7 @@ SEED_CATEGORY_RULES: list[tuple[str, str, str, str | None, int]] = [
     ("makan", "contains", "Makan", None, 10),
     ("belanja", "contains", "Belanja", None, 10),
     ("alfamart", "contains", "Belanja", None, 10),
+    ("alfagift", "contains", "Belanja", None, 10),
     ("indomaret", "contains", "Belanja", None, 10),
 ]
 
