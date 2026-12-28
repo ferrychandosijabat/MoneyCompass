@@ -1,7 +1,7 @@
 services:
-  lokafin:
+  money-compass:
     build: .
-    container_name: lokafin-v2
+    container_name: money-compass
     ports:
       - "0.0.0.0:8000:8000"
     volumes:

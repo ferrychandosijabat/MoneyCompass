@@ -1,7 +1,7 @@
 """Optional Turso (libSQL / SQLite Cloud) HTTP Pipeline sync for ephemeral free cloud hosting.
 
 When TURSO_DATABASE_URL and TURSO_AUTH_TOKEN are unset, all functions are fast no-ops
-and LokaFin remains 100% local/offline on SQLite.
+and Money Compass remains 100% local/offline on SQLite.
 """
 
 from __future__ import annotations

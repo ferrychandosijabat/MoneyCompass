@@ -90,7 +90,7 @@ def restore_json_snapshot(
     replace_all: bool = False,
     db_path: Path | str | None = None,
 ) -> dict[str, int]:
-    """Restore a LokaFin JSON snapshot into SQLite (and automatically push to Turso if configured)."""
+    """Restore a Money Compass JSON snapshot into SQLite (and automatically push to Turso if configured)."""
     if not isinstance(snapshot, dict):
         raise ValueError("File snapshot JSON harus berupa objek JSON.")
 
@@ -104,7 +104,7 @@ def restore_json_snapshot(
         "debts",
     )
     if not any(isinstance(snapshot.get(k), list) for k in known_keys):
-        raise ValueError("Struktur JSON tidak dikenal sebagai snapshot LokaFin.")
+        raise ValueError("Struktur JSON tidak dikenal sebagai snapshot Money Compass.")
 
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
@@ -477,7 +477,7 @@ def export_monthly_xlsx(month_key: str, db_path: Path | str | None = None) -> by
     # Sheet 1: Ringkasan Arus Kas
     ws1 = wb.active
     ws1.title = "Ringkasan Arus Kas"
-    ws1.append(["LokaFin Monthly Summary", month_key])
+    ws1.append(["Money Compass Monthly Summary", month_key])
     ws1.append(["Metrik", "Nilai (IDR)"])
     for cell in ws1[2]:
         cell.fill = header_fill
@@ -576,7 +576,7 @@ def export_monthly_html(month_key: str, db_path: Path | str | None = None) -> st
 <html lang="id">
 <head>
 <meta charset="utf-8" />
-<title>LokaFin Monthly Report — {html.escape(month_key)}</title>
+<title>Money Compass Monthly Report — {html.escape(month_key)}</title>
 <style>
   body {{ font-family: system-ui, sans-serif; color: #0F172A; background: #FFFFFF; margin: 2rem auto; max-width: 900px; }}
   h1, h2 {{ color: #0F172A; }}
@@ -590,7 +590,7 @@ def export_monthly_html(month_key: str, db_path: Path | str | None = None) -> st
 </style>
 </head>
 <body>
-  <h1>LokaFin — Laporan Bulanan ({html.escape(month_key)})</h1>
+  <h1>Money Compass — Laporan Bulanan ({html.escape(month_key)})</h1>
   <div class="grid">
     <div class="card"><div class="label">Total Pemasukan</div><div class="val">{format_idr(summary['total_income'])}</div></div>
     <div class="card"><div class="label">Total Pengeluaran</div><div class="val">{format_idr(summary['total_expense_abs'])}</div></div>

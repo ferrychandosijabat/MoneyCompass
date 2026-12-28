@@ -1,1 +1,1 @@
-"""Streamlit UI modules for LokaFin."""
+"""Streamlit UI modules for Money Compass."""

@@ -294,8 +294,8 @@ function AppShell() {
     };
     const onOffline = () => setIsOnline(false);
 
-    window.addEventListener("lokafin-offline-queue-updated", syncQueueBadge);
-    window.addEventListener("lokafin-staging-updated", onStagingUpdated);
+    window.addEventListener("mc-offline-queue-updated", syncQueueBadge);
+    window.addEventListener("mc-staging-updated", onStagingUpdated);
     window.addEventListener("online", onOnline);
     window.addEventListener("offline", onOffline);
 
@@ -313,8 +313,8 @@ function AppShell() {
     }, 30000);
 
     return () => {
-      window.removeEventListener("lokafin-offline-queue-updated", syncQueueBadge);
-      window.removeEventListener("lokafin-staging-updated", onStagingUpdated);
+      window.removeEventListener("mc-offline-queue-updated", syncQueueBadge);
+      window.removeEventListener("mc-staging-updated", onStagingUpdated);
       window.removeEventListener("online", onOnline);
       window.removeEventListener("offline", onOffline);
       window.clearInterval(timer);

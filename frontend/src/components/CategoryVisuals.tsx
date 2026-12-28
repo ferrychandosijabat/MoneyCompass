@@ -86,7 +86,7 @@ export const CATEGORY_COLOR_PRESETS = [
   { hex: "#EA580C", label: "Oranye Makan" },
   { hex: "#0284C7", label: "Biru Transport" },
   { hex: "#059669", label: "Hijau Hemat" },
-  { hex: "#0F766E", label: "Teal LokaFin" },
+  { hex: "#0F766E", label: "Teal Money Compass" },
   { hex: "#7C3AED", label: "Ungu Kos" },
   { hex: "#D97706", label: "Amber Belanja" },
   { hex: "#DC2626", label: "Merah Tagihan" },

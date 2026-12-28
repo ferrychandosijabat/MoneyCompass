@@ -83,7 +83,7 @@ def _render_empty_onboarding() -> None:
     st.info(
         "Database transaksi masih kosong. Anda dapat langsung mengimpor file referensi "
         "atau mengunggah CSV, PDF mutasi bank, dan tangkapan layar struk di halaman Impor & Staging.",
-        title="Selamat datang di LokaFin",
+        title="Selamat datang di Money Compass",
         icon=":material/waving_hand:",
     )
     if REFERENCE_CSV_PATH.exists():

@@ -498,7 +498,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
             );
             CREATE INDEX IF NOT EXISTS idx_tx_attachments_tx_id ON transaction_attachments(transaction_id);
 
-            -- Incremental LokaFin v2 tables (non-destructive)
+            -- Incremental Money Compass v2 tables (non-destructive)
             CREATE TABLE IF NOT EXISTS category_budgets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 category TEXT NOT NULL,
@@ -556,7 +556,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
-            -- Incremental LokaFin v2.1 tables
+            -- Incremental Money Compass v2.1 tables
             CREATE TABLE IF NOT EXISTS schema_migrations (
                 version INTEGER PRIMARY KEY,
                 description TEXT NOT NULL,
@@ -582,7 +582,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
-            -- Incremental LokaFin v2.2 tables
+            -- Incremental Money Compass v2.2 tables
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 name TEXT UNIQUE NOT NULL,
@@ -668,19 +668,19 @@ def init_db(db_path: Path | str | None = None) -> Path:
 
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (1, "LokaFin v1 core schema"),
+            (1, "Money Compass v1 core schema"),
         )
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (2, "LokaFin v2 budgets, bills, debts, categories & wallet styles"),
+            (2, "Money Compass v2 budgets, bills, debts, categories & wallet styles"),
         )
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (3, "LokaFin v2.1 idempotency_key, quarantined_items & schema_migrations"),
+            (3, "Money Compass v2.1 idempotency_key, quarantined_items & schema_migrations"),
         )
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (4, "LokaFin v2.2 multi-account, goals, subcategories, wallet archive/exclude, fix spending & balance rules"),
+            (4, "Money Compass v2.2 multi-account, goals, subcategories, wallet archive/exclude, fix spending & balance rules"),
         )
         conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
 

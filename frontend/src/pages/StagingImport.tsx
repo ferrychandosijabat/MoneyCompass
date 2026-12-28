@@ -99,8 +99,8 @@ export const StagingImport: React.FC = () => {
       setRows(latest.rows);
       setSummaries(latest.summaries);
     };
-    window.addEventListener("lokafin-staging-updated", syncFromStorage);
-    return () => window.removeEventListener("lokafin-staging-updated", syncFromStorage);
+    window.addEventListener("mc-staging-updated", syncFromStorage);
+    return () => window.removeEventListener("mc-staging-updated", syncFromStorage);
   }, []);
 
   // Warn before page close/reload when staging rows exist

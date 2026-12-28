@@ -1,4 +1,4 @@
-# Panduan Deploy LokaFin v2.1 ke Vercel (Gratis, Tanpa Localhost)
+# Panduan Deploy Money Compass ke Vercel (Gratis, Tanpa Localhost)
 
 Proyek ini sudah dilengkapi [vercel.json](vercel.json), [api/index.py](api/index.py), dan [requirements-vercel.txt](requirements-vercel.txt) untuk menjalankan **React PWA + FastAPI Backend** di Vercel dengan **Turso SQLite Cloud** sebagai database permanen.
 
@@ -11,9 +11,9 @@ File sensitif (`data/`, `.db`, `.csv`, `.pdf`, `.env`) sudah otomatis diabaikan 
 ```powershell
 git init
 git add .
-git commit -m "Deploy LokaFin v2.1 ke Vercel + Turso"
+git commit -m "Deploy Money Compass ke Vercel + Turso"
 git branch -M main
-git remote add origin https://github.com/<USERNAME-GITHUB>/lokafin-v2.git
+git remote add origin https://github.com/<USERNAME-GITHUB>/money-compass.git
 git push -u origin main
 ```
 
@@ -22,7 +22,7 @@ git push -u origin main
 ## Langkah 2: Import ke Vercel
 
 1. Buka [https://vercel.com/new](https://vercel.com/new) → login dengan GitHub.
-2. Pilih repository `lokafin-v2` → klik **Import**.
+2. Pilih repository `money-compass` → klik **Import**.
 3. Biarkan **Framework Preset** default (`Other` — karena `vercel.json` sudah mengatur build frontend & rewrite `/api/*`).
 4. Di bagian **Environment Variables**, tambahkan variabel berikut:
 

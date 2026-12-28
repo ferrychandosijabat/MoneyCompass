@@ -1,4 +1,4 @@
-"""LokaFin v2 FastAPI application entrypoint with WAL init, auth middleware, CORS, and PWA static serving."""
+"""Money Compass FastAPI application entrypoint with WAL init, auth middleware, CORS, and PWA static serving."""
 
 from __future__ import annotations
 
@@ -60,7 +60,7 @@ async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
 
 
 app = FastAPI(
-    title="LokaFin v2 API",
+    title="Money Compass API",
     version="2.0.0",
     description="Self-Hosted Multi-Device Money Manager, OCR/PDF Parser & CSV Hub",
     lifespan=lifespan,

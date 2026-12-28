@@ -162,7 +162,7 @@ def test_api_ingest_budgets_bills_debts_and_exports(
 
         html_res = client.get("/api/exports/html?month=2026-12")
         assert html_res.status_code == 200
-        assert "LokaFin" in html_res.text
+        assert "Money Compass" in html_res.text
 
         json_res = client.get("/api/exports/json")
         assert json_res.status_code == 200

@@ -306,7 +306,7 @@ export const ExportBackup: React.FC = () => {
               onClick={() =>
                 runDownload(
                   `/api/exports/xlsx?month=${encodeURIComponent(monthKey)}`,
-                  `LokaFin_Summary_${monthKey}.xlsx`
+                  `MoneyCompass_Summary_${monthKey}.xlsx`
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -318,7 +318,7 @@ export const ExportBackup: React.FC = () => {
               onClick={() =>
                 runDownload(
                   `/api/exports/html?month=${encodeURIComponent(monthKey)}`,
-                  `LokaFin_Summary_${monthKey}.html`
+                  `MoneyCompass_Summary_${monthKey}.html`
                 )
               }
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
@@ -339,7 +339,7 @@ export const ExportBackup: React.FC = () => {
           </p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button
-              onClick={() => runDownload("/api/exports/json", "lokafin_snapshot.json")}
+              onClick={() => runDownload("/api/exports/json", "money_compass_snapshot.json")}
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
             >
               <Download className="h-4 w-4" />
@@ -384,7 +384,7 @@ export const ExportBackup: React.FC = () => {
             Membungkus `lokafin.db` (SQLite WAL checkpoint), `snapshot.json`, serta folder `uploads/` & `exports/`.
           </p>
           <button
-            onClick={() => runDownload("/api/exports/backup.zip", "lokafin_backup.zip")}
+            onClick={() => runDownload("/api/exports/backup.zip", "money_compass_backup.zip")}
             className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-amber-700 px-4 py-2 text-xs font-semibold text-white hover:bg-amber-800"
           >
             <Download className="h-4 w-4" />

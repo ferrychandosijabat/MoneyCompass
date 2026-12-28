@@ -1,1 +1,1 @@
-"""LokaFin application package."""
+"""Money Compass application package."""

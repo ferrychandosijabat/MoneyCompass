@@ -1,4 +1,4 @@
-"""Vercel Python Function entrypoint exposing the LokaFin v2.1 FastAPI app."""
+"""Vercel Python Function entrypoint exposing the Money Compass FastAPI app."""
 
 from __future__ import annotations
 

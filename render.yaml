@@ -1,6 +1,6 @@
 services:
   - type: web
-    name: lokafin-v2
+    name: money-compass
     runtime: docker
     plan: free
     dockerfilePath: ./Dockerfile

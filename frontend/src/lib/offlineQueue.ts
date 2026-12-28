@@ -43,7 +43,7 @@ function saveOfflineQueue(items: OfflineMutationItem[]): void {
     // ignore storage quota errors
   }
   if (typeof window !== "undefined") {
-    window.dispatchEvent(new CustomEvent("lokafin-offline-queue-updated"));
+    window.dispatchEvent(new CustomEvent("mc-offline-queue-updated"));
   }
 }
 

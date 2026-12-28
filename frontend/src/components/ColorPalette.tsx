@@ -21,7 +21,7 @@ export const COLOR_PALETTE_28: ColorPreset[] = [
   { hex: "#16A34A", label: "Hijau" },
   { hex: "#059669", label: "Emerald" },
   { hex: "#0D9488", label: "Teal Cerah" },
-  { hex: "#0F766E", label: "Teal LokaFin" },
+  { hex: "#0F766E", label: "Teal Money Compass" },
   { hex: "#0891B2", label: "Cyan" },
   // Row 3: Blues, Indigos & Purples
   { hex: "#0284C7", label: "Biru Langit" },

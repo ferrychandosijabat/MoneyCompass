@@ -39,7 +39,7 @@ def download_csv(
 @router.get("/json")
 def download_json() -> JSONResponse:
     snapshot = export_json_snapshot()
-    filename = f"lokafin_snapshot_{datetime.now().strftime('%Y_%m_%d_%H_%M_%S')}.json"
+    filename = f"money_compass_snapshot_{datetime.now().strftime('%Y_%m_%d_%H_%M_%S')}.json"
     return JSONResponse(
         content=snapshot,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -53,7 +53,7 @@ def download_xlsx(month: str | None = Query(default=None)) -> Response:
         xlsx_bytes = export_monthly_xlsx(mk)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    filename = f"LokaFin_Summary_{mk}.xlsx"
+    filename = f"MoneyCompass_Summary_{mk}.xlsx"
     return Response(
         content=xlsx_bytes,
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -68,7 +68,7 @@ def download_html(month: str | None = Query(default=None)) -> HTMLResponse:
         html_str = export_monthly_html(mk)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    filename = f"LokaFin_Summary_{mk}.html"
+    filename = f"MoneyCompass_Summary_{mk}.html"
     return HTMLResponse(
         content=html_str,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
@@ -78,7 +78,7 @@ def download_html(month: str | None = Query(default=None)) -> HTMLResponse:
 @router.get("/backup.zip")
 def download_backup_zip() -> Response:
     zip_bytes = export_full_backup_zip()
-    filename = f"lokafin_backup_{datetime.now().strftime('%Y_%m_%d_%H_%M_%S')}.zip"
+    filename = f"money_compass_backup_{datetime.now().strftime('%Y_%m_%d_%H_%M_%S')}.zip"
     return Response(
         content=zip_bytes,
         media_type="application/zip",

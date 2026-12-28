@@ -1,6 +1,6 @@
-# Panduan Deploy Gratis LokaFin v2 (Render.com Free + Turso Cloud)
+# Panduan Deploy Gratis Money Compass (Render.com Free + Turso Cloud)
 
-Karena Hugging Face Spaces sekarang mewajibkan paket berbayar (PRO) untuk Docker, panduan ini menggunakan **Render.com (Free Docker Web Service)** + **Turso SQLite Cloud (Gratis)** agar **LokaFin v2 (UI React PWA + Dark Mode + 58 Icon + OCR Kamera Struk)** bisa diakses **24/7 dari HP Poco F4 tanpa laptop menyala**, dengan biaya **Rp 0/bulan**.
+Karena Hugging Face Spaces sekarang mewajibkan paket berbayar (PRO) untuk Docker, panduan ini menggunakan **Render.com (Free Docker Web Service)** + **Turso SQLite Cloud (Gratis)** agar **Money Compass (UI React PWA + Dark Mode + OCR Kamera Struk)** bisa diakses **24/7 dari HP Poco F4 tanpa laptop menyala**, dengan biaya **Rp 0/bulan**.
 
 ---
 
@@ -22,9 +22,9 @@ Di PowerShell folder proyek:
 ```powershell
 git init
 git add .
-git commit -m "Deploy LokaFin v2 ke Render + Turso"
+git commit -m "Deploy Money Compass ke Render + Turso"
 git branch -M main
-git remote add origin https://github.com/<USERNAME-GITHUB>/lokafin-v2.git
+git remote add origin https://github.com/<USERNAME-GITHUB>/money-compass.git
 git push -u origin main
 ```
 
@@ -38,7 +38,7 @@ Proyek ini sudah dilengkapi [Dockerfile](Dockerfile) dan [render.yaml](render.ya
 
 1. Buka [https://render.com](https://render.com) → login gratis menggunakan akun **GitHub**.
 2. Klik **New +** → **Web Service**.
-3. Pilih repository GitHub `lokafin-v2` Anda → klik **Connect**.
+3. Pilih repository GitHub `money-compass` Anda → klik **Connect**.
 4. Pastikan pengaturan berikut:
    - **Runtime:** `Docker` (otomatis terdeteksi dari `Dockerfile`)
    - **Instance Type:** **Free** (`$0/month`)
@@ -53,7 +53,7 @@ Proyek ini sudah dilengkapi [Dockerfile](Dockerfile) dan [render.yaml](render.ya
 6. Klik **Create Web Service** → tunggu proses build & deploy selesai (biasanya 3–6 menit pertama kali).
 7. Setelah status menjadi **Live**, Anda akan mendapat URL HTTPS permanen:
    ```text
-   https://lokafin-v2.onrender.com
+   https://money-compass.onrender.com
    ```
    *(Nama subdomain menyesuaikan nama service yang Anda pilih.)*
 
@@ -65,9 +65,9 @@ Proyek ini sudah dilengkapi [Dockerfile](Dockerfile) dan [render.yaml](render.ya
 
 ## Langkah 4: Pindahkan Data Lama dari Laptop ke Cloud (10 Detik)
 
-1. Di laptop (server lokal), buka **Export & Backup** → klik **Unduh JSON Snapshot** (`lokafin_snapshot_*.json`).
+1. Di laptop (server lokal), buka **Export & Backup** → klik **Download JSON Snapshot** (`money_compass_snapshot_*.json`).
 2. Buka URL **Render** Anda (`https://...onrender.com`) → masukkan `LOKAFIN_AUTH_TOKEN`.
-3. Masuk ke **Export & Backup** → centang **Timpa seluruh data lama (Replace All)** → klik **Restore JSON** → pilih file `lokafin_snapshot_*.json`.
+3. Masuk ke **Export & Backup** → centang **Timpa seluruh data lama (Replace All)** → klik **Restore JSON** → pilih file `money_compass_snapshot_*.json`.
 4. Selesai! Seluruh transaksi, dompet + warna/icon, kategori + 58 icon, budget, tagihan, dan hutang/piutang langsung tersimpan permanen di **Turso Cloud**.
 
 ---
@@ -77,4 +77,4 @@ Proyek ini sudah dilengkapi [Dockerfile](Dockerfile) dan [render.yaml](render.ya
 1. Buka URL HTTPS Render Anda di **Chrome HP**.
 2. Masukkan password `LOKAFIN_AUTH_TOKEN` (tersimpan otomatis selama 30 hari).
 3. Ketuk menu titik tiga `⋮` → **Tambahkan ke layar utama (Add to Home screen)** → **Instal**.
-4. Ikon LokaFin muncul di layar utama HP dan bisa diakses kapan saja dari mana saja!
+4. Ikon Money Compass muncul di layar utama HP dan bisa diakses kapan saja dari mana saja!

@@ -1,4 +1,4 @@
-"""LokaFin Streamlit entrypoint with multipage navigation and offline privacy status."""
+"""Money Compass Streamlit entrypoint with multipage navigation and offline privacy status."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ st.set_page_config(page_icon=":material/account_balance_wallet:", layout="wide")
 init_db(DEFAULT_DB_PATH)
 
 with st.sidebar:
-    st.markdown("### :material/account_balance_wallet: LokaFin")
+    st.markdown("### :material/account_balance_wallet: Money Compass")
     st.caption("Smart Struk, Mutasi & Cashflow Parser")
     st.success(
         "100% Lokal & Offline — tidak ada data yang dikirim ke cloud.",
