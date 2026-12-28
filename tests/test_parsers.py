@@ -285,3 +285,96 @@ def test_ingest_ocr_text_endpoint(tmp_path: Path, monkeypatch) -> None:
     assert item["category"] == "Belanja"
     assert item["memo"] == "Alfamart"
     assert item["date_display"] == "12/05/2026, 5:57 PM"
+
+
+def test_transaction_receipt_attachment_lifecycle_and_csv_contract(
+    tmp_path: Path, monkeypatch
+) -> None:
+    from fastapi.testclient import TestClient
+
+    from app.api.main import app
+
+    db_path = tmp_path / "tx_attach_api.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    init_db(db_path)
+
+    sample_url_1 = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/"
+    sample_url_2 = "data:image/jpeg;base64,/9j/4AAQSkZJRgABAQEASABIAAD/"
+
+    with TestClient(app) as client:
+        create_res = client.post(
+            "/api/transactions",
+            json={
+                "timestamp": "12/05/2026, 5:57 PM",
+                "type": "Expense",
+                "category": "Belanja",
+                "amount": 55100,
+                "currency": "IDR",
+                "memo": "Alfamart",
+                "wallet_raw": "BCA",
+                "receipt_data_url": sample_url_1,
+                "receipt_filename": "struk_alfamart.jpg",
+                "receipt_mime_type": "image/jpeg",
+            },
+        )
+        assert create_res.status_code == 200
+        assert create_res.json()["inserted"] == 1
+
+        # List endpoint must flag has_receipt without embedding base64 data_url
+        list_res = client.get("/api/transactions")
+        assert list_res.status_code == 200
+        tx = list_res.json()["items"][0]
+        tx_id = tx["id"]
+        assert tx["has_receipt"] is True
+        assert "receipt_data_url" not in tx
+
+        # Dedicated attachment endpoint returns full data URL
+        att_res = client.get(f"/api/transactions/{tx_id}/attachment")
+        assert att_res.status_code == 200
+        att_body = att_res.json()
+        assert att_body["has_receipt"] is True
+        assert att_body["attachment"]["data_url"] == sample_url_1
+        assert att_body["attachment"]["filename"] == "struk_alfamart.jpg"
+
+        # Replace attachment via PUT
+        upd_res = client.put(
+            f"/api/transactions/{tx_id}",
+            json={
+                "receipt_data_url": sample_url_2,
+                "receipt_filename": "struk_baru.jpg",
+                "receipt_mime_type": "image/jpeg",
+            },
+        )
+        assert upd_res.status_code == 200
+        att_res2 = client.get(f"/api/transactions/{tx_id}/attachment")
+        assert att_res2.json()["attachment"]["data_url"] == sample_url_2
+        assert att_res2.json()["attachment"]["filename"] == "struk_baru.jpg"
+
+        # CSV export contract remains strictly 7 columns
+        import csv
+        from io import StringIO
+
+        csv_res = client.get("/api/exports/csv")
+        assert csv_res.status_code == 200
+        header_row = next(csv.reader(StringIO(csv_res.text.lstrip("\ufeff"))))
+        assert header_row == ["Date", "Type", "Category", "Amount", "Currency", "Memo", "Wallet"]
+
+        # Remove attachment via PUT remove_receipt=True
+        rm_res = client.put(
+            f"/api/transactions/{tx_id}",
+            json={"remove_receipt": True},
+        )
+        assert rm_res.status_code == 200
+        assert client.get(f"/api/transactions/{tx_id}/attachment").json()["has_receipt"] is False
+        assert client.get("/api/transactions").json()["items"][0]["has_receipt"] is False
+
+        # Re-attach then delete transaction to verify cleanup
+        client.put(
+            f"/api/transactions/{tx_id}",
+            json={
+                "receipt_data_url": sample_url_1,
+                "receipt_filename": "struk_cleanup.jpg",
+            },
+        )
+        assert client.delete(f"/api/transactions/{tx_id}").status_code == 200
+        assert client.get(f"/api/transactions/{tx_id}/attachment").json()["has_receipt"] is False

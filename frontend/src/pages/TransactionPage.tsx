@@ -1,16 +1,25 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Camera,
   ChevronRight,
   Copy,
+  Download,
+  Image as ImageIcon,
   Loader2,
   Pencil,
   Plus,
   Trash2,
+  X,
 } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
 import { mergeCategoriesWithDetails } from "../lib/formatters";
+import {
+  compressReceiptForAttachment,
+  formatOcrError,
+  ReceiptAttachmentDraft,
+} from "../lib/receiptOcr";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import {
   CATEGORY_ICON_TEMPLATES,
@@ -30,10 +39,12 @@ import {
   createWallet,
   fetchCategories,
   fetchCategoryDetails,
+  fetchTransactionAttachment,
   fetchWallets,
   formatIDR,
   postTransactionIdempotent,
   Preferences,
+  TransactionAttachment,
   TransactionRow,
   updateCategoryStyle,
   WalletBalance,
@@ -192,6 +203,69 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+
+  // Receipt attachment state (documentation on Memo)
+  const attCamRef = useRef<HTMLInputElement | null>(null);
+  const attGalRef = useRef<HTMLInputElement | null>(null);
+  const [savedAttachment, setSavedAttachment] = useState<TransactionAttachment | null>(null);
+  const [draftAttachment, setDraftAttachment] = useState<ReceiptAttachmentDraft | null>(null);
+  const [attachmentChanged, setAttachmentChanged] = useState(false);
+  const [attachmentRemoved, setAttachmentRemoved] = useState(false);
+  const [attachmentLoading, setAttachmentLoading] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    setDraftAttachment(null);
+    setAttachmentChanged(false);
+    setAttachmentRemoved(false);
+    setLightboxUrl(null);
+    if (!tx?.id) {
+      setSavedAttachment(null);
+      setAttachmentLoading(false);
+      return;
+    }
+    setAttachmentLoading(true);
+    fetchTransactionAttachment(tx.id)
+      .then((att) => {
+        if (cancelled) return;
+        setSavedAttachment(att);
+        if (att) {
+          setDraftAttachment({
+            dataUrl: att.data_url,
+            filename: att.filename,
+            mimeType: att.mime_type,
+          });
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setSavedAttachment(null);
+      })
+      .finally(() => {
+        if (!cancelled) setAttachmentLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tx?.id]);
+
+  const handleAttachFile = async (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setErr(null);
+    try {
+      const compressed = await compressReceiptForAttachment(files[0]);
+      setDraftAttachment(compressed);
+      setAttachmentChanged(true);
+      setAttachmentRemoved(false);
+    } catch (error) {
+      const msg = formatOcrError(error, "Gagal melampirkan gambar struk.");
+      setErr(msg);
+      notifyFeedback("error", msg);
+    } finally {
+      if (attCamRef.current) attCamRef.current.value = "";
+      if (attGalRef.current) attGalRef.current.value = "";
+    }
+  };
 
   // Reset the form whenever a different transaction/mode is shown
   useEffect(() => {
@@ -506,14 +580,31 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
     setBusy(true);
     try {
       if (mode === "edit" && tx) {
+        const updateBody: Record<string, unknown> = { ...payload };
+        if (attachmentChanged && draftAttachment) {
+          updateBody.receipt_data_url = draftAttachment.dataUrl;
+          updateBody.receipt_filename = draftAttachment.filename;
+          updateBody.receipt_mime_type = draftAttachment.mimeType;
+        } else if (attachmentRemoved) {
+          updateBody.remove_receipt = true;
+        }
         await apiFetch(`/api/transactions/${tx.id}`, {
           method: "PUT",
-          body: JSON.stringify(payload),
+          body: JSON.stringify(updateBody),
         });
         notifyFeedback("success", "Perubahan transaksi berhasil disimpan.");
       } else {
+        const createBody: Record<string, unknown> = {
+          ...payload,
+          fee_amount: 0,
+        };
+        if (draftAttachment) {
+          createBody.receipt_data_url = draftAttachment.dataUrl;
+          createBody.receipt_filename = draftAttachment.filename;
+          createBody.receipt_mime_type = draftAttachment.mimeType;
+        }
         const res = await postTransactionIdempotent(
-          { ...payload, fee_amount: 0 },
+          createBody,
           `${mode === "duplicate" ? "Duplikat" : type}: ${memo.trim() || category}`
         );
         if (!res.queued && res.inserted === 0) {
@@ -631,6 +722,41 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
             <DetailRow label="Mata Uang" value={tx.currency || "IDR"} />
             {tx.source_file && <DetailRow label="Sumber Data" value={tx.source_file} />}
           </div>
+
+          {(savedAttachment || (tx.has_receipt && attachmentLoading)) && (
+            <div className="space-y-2 border-t border-slate-100 px-4 py-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-600">
+                  Dokumentasi Struk
+                </span>
+                {savedAttachment && (
+                  <a
+                    href={savedAttachment.data_url}
+                    download={savedAttachment.filename}
+                    className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-50"
+                  >
+                    <Download className="h-3 w-3" />
+                    Unduh Struk
+                  </a>
+                )}
+              </div>
+              {attachmentLoading && !savedAttachment ? (
+                <div className="flex items-center gap-2 py-4 text-xs text-slate-500">
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>Memuat foto struk...</span>
+                </div>
+              ) : (
+                savedAttachment && (
+                  <img
+                    src={savedAttachment.data_url}
+                    alt={savedAttachment.filename}
+                    onClick={() => setLightboxUrl(savedAttachment.data_url)}
+                    className="max-h-96 w-full cursor-zoom-in rounded-xl border border-slate-200 bg-slate-50 object-contain"
+                  />
+                )
+              )}
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-3 gap-2">
@@ -696,6 +822,32 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
                   {busy ? "Menghapus..." : "Ya, Hapus"}
                 </button>
               </div>
+            </div>
+          </div>
+        )}
+
+        {lightboxUrl && (
+          <div
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+            onClick={() => setLightboxUrl(null)}
+          >
+            <div
+              className="relative max-h-[90vh] max-w-2xl overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(null)}
+                aria-label="Tutup pratinjau struk"
+                className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
+              >
+                <X className="h-4 w-4" />
+              </button>
+              <img
+                src={lightboxUrl}
+                alt="Foto struk"
+                className="max-h-[82vh] w-auto rounded-xl object-contain"
+              />
             </div>
           </div>
         )}
@@ -1183,6 +1335,85 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           />
         </div>
 
+        <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="text-xs font-semibold text-slate-700">
+              Lampiran Foto Struk (Opsional)
+            </label>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => attCamRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-teal-300 bg-teal-50 px-2.5 py-1 text-[11px] font-semibold text-teal-800 hover:bg-teal-100"
+              >
+                <Camera className="h-3.5 w-3.5" />
+                Kamera
+              </button>
+              <button
+                type="button"
+                onClick={() => attGalRef.current?.click()}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <ImageIcon className="h-3.5 w-3.5" />
+                Pilih Gambar
+              </button>
+            </div>
+          </div>
+          <input
+            ref={attCamRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => handleAttachFile(e.target.files)}
+            className="hidden"
+          />
+          <input
+            ref={attGalRef}
+            type="file"
+            accept="image/*"
+            onChange={(e) => handleAttachFile(e.target.files)}
+            className="hidden"
+          />
+          {draftAttachment ? (
+            <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-white p-2">
+              <button
+                type="button"
+                onClick={() => setLightboxUrl(draftAttachment.dataUrl)}
+                className="shrink-0 overflow-hidden rounded-md border border-slate-200"
+              >
+                <img
+                  src={draftAttachment.dataUrl}
+                  alt={draftAttachment.filename}
+                  className="h-12 w-12 object-cover"
+                />
+              </button>
+              <div className="min-w-0 flex-1 leading-tight">
+                <div className="truncate text-xs font-bold text-slate-900">
+                  {draftAttachment.filename}
+                </div>
+                <div className="text-[10px] font-semibold text-teal-700">
+                  Klik thumbnail untuk memperbesar
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDraftAttachment(null);
+                  setAttachmentChanged(false);
+                  if (savedAttachment) setAttachmentRemoved(true);
+                }}
+                className="rounded-lg border border-red-200 bg-red-50 px-2 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+              >
+                Hapus
+              </button>
+            </div>
+          ) : (
+            <p className="text-[11px] text-slate-500">
+              Lampirkan foto struk sebagai dokumentasi memo transaksi ini.
+            </p>
+          )}
+        </div>
+
         <div className="flex gap-2 pt-1">
           <button
             type="button"
@@ -1204,6 +1435,32 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           </button>
         </div>
       </form>
+
+      {lightboxUrl && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          onClick={() => setLightboxUrl(null)}
+        >
+          <div
+            className="relative max-h-[90vh] max-w-2xl overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setLightboxUrl(null)}
+              aria-label="Tutup pratinjau struk"
+              className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={lightboxUrl}
+              alt="Foto struk"
+              className="max-h-[82vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };

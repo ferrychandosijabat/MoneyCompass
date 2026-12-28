@@ -157,8 +157,18 @@ export interface TransactionRow {
   source_wallet: string;
   target_wallet: string | null;
   source_file: string | null;
+  has_receipt?: boolean;
   wallet_effect?: number;
   wallet_direction?: string;
+}
+
+export interface TransactionAttachment {
+  id: number;
+  transaction_id: number;
+  filename: string;
+  mime_type: string;
+  data_url: string;
+  created_at: string;
 }
 
 export interface BudgetItem {
@@ -270,6 +280,9 @@ export interface StagingRow {
   memo: string;
   wallet_raw: string;
   source_file: string;
+  receipt_data_url?: string;
+  receipt_filename?: string;
+  receipt_mime_type?: string;
 }
 
 export interface DashboardPayload {
@@ -651,6 +664,16 @@ export async function postTransactionIdempotent(
     });
     return { inserted: 0, skipped: 0, queued: true, idempotencyKey: idemKey };
   }
+}
+
+export async function fetchTransactionAttachment(
+  txId: number
+): Promise<TransactionAttachment | null> {
+  const res = await apiFetch<{
+    has_receipt: boolean;
+    attachment: TransactionAttachment | null;
+  }>(`/api/transactions/${txId}/attachment`);
+  return res.attachment || null;
 }
 
 export async function downloadFile(path: string, fallbackName: string): Promise<void> {

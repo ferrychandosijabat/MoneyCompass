@@ -2,7 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Camera, FileSpreadsheet, Image as ImageIcon, Save, Trash2, Upload } from "lucide-react";
 import { apiFetch, fetchCategories, fetchWallets, formatIDR, StagingRow } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
-import { processReceiptImageFile } from "../lib/receiptOcr";
+import {
+  compressReceiptForAttachment,
+  processReceiptImageFile,
+} from "../lib/receiptOcr";
 import { confirmIfDirty, getLastWallet, setLastWallet } from "../lib/useFormDraft";
 
 const STAGING_SESSION_KEY = "lokafin_draft_staging_session";
@@ -140,12 +143,19 @@ export const StagingImport: React.FC = () => {
       }
 
       for (const imgFile of imageFiles) {
-        const res = await processReceiptImageFile(
-          imgFile,
-          defaultWallet,
-          saveArchive
-        );
-        nextItems.push(...res.items);
+        const [res, attachment] = await Promise.all([
+          processReceiptImageFile(imgFile, defaultWallet, saveArchive),
+          compressReceiptForAttachment(imgFile).catch(() => null),
+        ]);
+        const withAttachment = attachment
+          ? res.items.map((row) => ({
+              ...row,
+              receipt_data_url: attachment.dataUrl,
+              receipt_filename: attachment.filename,
+              receipt_mime_type: attachment.mimeType,
+            }))
+          : res.items;
+        nextItems.push(...withAttachment);
         nextSummaries.push(
           `OCR ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`
         );
@@ -166,12 +176,19 @@ export const StagingImport: React.FC = () => {
     setError(null);
     setMsg(null);
     try {
-      const res = await processReceiptImageFile(
-        files[0],
-        defaultWallet,
-        saveArchive
-      );
-      setRows((prev) => [...res.items, ...prev]);
+      const [res, attachment] = await Promise.all([
+        processReceiptImageFile(files[0], defaultWallet, saveArchive),
+        compressReceiptForAttachment(files[0]).catch(() => null),
+      ]);
+      const withAttachment = attachment
+        ? res.items.map((row) => ({
+            ...row,
+            receipt_data_url: attachment.dataUrl,
+            receipt_filename: attachment.filename,
+            receipt_mime_type: attachment.mimeType,
+          }))
+        : res.items;
+      setRows((prev) => [...withAttachment, ...prev]);
       setSummaries([
         `OCR ${res.telemetry.filename} (${res.telemetry.engine}, ${res.telemetry.elapsed_ms} ms): ${res.items.length} baris`,
       ]);

@@ -191,6 +191,50 @@ async function runBrowserTesseractOcr(file: File): Promise<{ text: string; elaps
   }
 }
 
+export interface ReceiptAttachmentDraft {
+  dataUrl: string;
+  filename: string;
+  mimeType: string;
+}
+
+export async function compressReceiptForAttachment(
+  file: File
+): Promise<ReceiptAttachmentDraft> {
+  const src = await loadImageSource(file);
+  try {
+    const maxWidth = 1000;
+    const maxHeight = 1400;
+    const scale = Math.min(
+      1,
+      maxWidth / Math.max(src.width, 1),
+      maxHeight / Math.max(src.height, 1)
+    );
+    const w = Math.max(1, Math.round(src.width * scale));
+    const h = Math.max(1, Math.round(src.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) {
+      throw new Error("Canvas 2D tidak tersedia untuk mengompresi gambar.");
+    }
+
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, w, h);
+    src.draw(ctx, w, h);
+
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    return {
+      dataUrl,
+      filename: file.name || "receipt.jpg",
+      mimeType: "image/jpeg",
+    };
+  } finally {
+    src.cleanup();
+  }
+}
+
 export async function processReceiptImageFile(
   file: File,
   defaultWallet: string,

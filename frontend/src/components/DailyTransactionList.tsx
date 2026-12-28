@@ -1,5 +1,5 @@
 import React, { useMemo } from "react";
-import { ArrowLeftRight, Trash2 } from "lucide-react";
+import { ArrowLeftRight, Paperclip, Trash2 } from "lucide-react";
 import { CategoryIcon } from "./CategoryVisuals";
 import { CategoryStyle, formatIDR, TransactionRow } from "../lib/api";
 
@@ -186,8 +186,19 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                         )}
                       </span>
                       <div className="min-w-0 flex-1">
-                        <div className="truncate text-sm font-bold text-slate-900">
-                          {primaryTitle}
+                        <div className="flex items-center gap-1.5">
+                          <span className="truncate text-sm font-bold text-slate-900">
+                            {primaryTitle}
+                          </span>
+                          {t.has_receipt && (
+                            <span
+                              title="Ada lampiran foto struk"
+                              className="inline-flex shrink-0 items-center gap-0.5 rounded bg-teal-50 px-1.5 py-0.5 text-[10px] font-semibold text-teal-700"
+                            >
+                              <Paperclip className="h-2.5 w-2.5" />
+                              Struk
+                            </span>
+                          )}
                         </div>
                         <div className="truncate text-xs text-slate-500">
                           {subtitle}

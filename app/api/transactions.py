@@ -28,6 +28,7 @@ from app.database import (
     delete_category_rule,
     delete_subcategory,
     delete_transaction,
+    delete_transaction_attachment,
     delete_wallet,
     fetch_categories_with_stats,
     fetch_category_rules,
@@ -36,6 +37,7 @@ from app.database import (
     fetch_known_categories,
     fetch_subcategories,
     fetch_transactions,
+    get_transaction_attachment,
     insert_transactions,
     parse_wallet_field,
     reorder_categories,
@@ -47,6 +49,7 @@ from app.database import (
     update_transaction,
     update_wallet,
     upsert_category,
+    upsert_transaction_attachment,
     upsert_wallet,
 )
 from app.parsers.csv_handler import format_csv_datetime, parse_csv_datetime
@@ -65,6 +68,9 @@ class TransactionCreate(BaseModel):
     wallet_raw: str
     fee_amount: float = 0.0
     fee_category: str = "Admin Bank BCA"
+    receipt_data_url: str | None = None
+    receipt_filename: str | None = None
+    receipt_mime_type: str | None = None
 
 
 class TransactionUpdate(BaseModel):
@@ -76,6 +82,10 @@ class TransactionUpdate(BaseModel):
     currency: str | None = None
     memo: str | None = None
     wallet_raw: str | None = None
+    receipt_data_url: str | None = None
+    receipt_filename: str | None = None
+    receipt_mime_type: str | None = None
+    remove_receipt: bool | None = None
 
 
 class WalletCreate(BaseModel):
@@ -453,6 +463,9 @@ def create_transaction(
             "memo": payload.memo,
             "wallet_raw": payload.wallet_raw,
             "idempotency_key": clean_idem,
+            "receipt_data_url": payload.receipt_data_url,
+            "receipt_filename": payload.receipt_filename,
+            "receipt_mime_type": payload.receipt_mime_type,
         }
     ]
     fee_val = abs(float(payload.fee_amount or 0.0))
@@ -502,6 +515,10 @@ def create_transaction(
 def edit_transaction(tx_id: int, payload: TransactionUpdate) -> dict[str, bool]:
     fields: dict[str, Any] = {}
     raw = payload.model_dump(exclude_none=True)
+    receipt_data_url = raw.pop("receipt_data_url", None)
+    receipt_filename = raw.pop("receipt_filename", None)
+    receipt_mime_type = raw.pop("receipt_mime_type", None)
+    remove_receipt = bool(raw.pop("remove_receipt", False))
     if "timestamp" in raw:
         try:
             raw["timestamp"] = parse_csv_datetime(str(raw["timestamp"]))
@@ -518,7 +535,31 @@ def edit_transaction(tx_id: int, payload: TransactionUpdate) -> dict[str, bool]:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if not ok:
         raise HTTPException(status_code=404, detail="Transaction not found.")
+    if receipt_data_url:
+        try:
+            upsert_transaction_attachment(
+                tx_id,
+                str(receipt_data_url),
+                filename=str(receipt_filename or "receipt.jpg"),
+                mime_type=str(receipt_mime_type or "image/jpeg"),
+            )
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    elif remove_receipt:
+        delete_transaction_attachment(tx_id)
     return {"updated": True}
+
+
+@router.get("/transactions/{tx_id}/attachment")
+def get_transaction_attachment_endpoint(tx_id: int) -> dict[str, Any]:
+    att = get_transaction_attachment(tx_id)
+    return {"has_receipt": att is not None, "attachment": att}
+
+
+@router.delete("/transactions/{tx_id}/attachment")
+def delete_transaction_attachment_endpoint(tx_id: int) -> dict[str, bool]:
+    deleted = delete_transaction_attachment(tx_id)
+    return {"deleted": deleted}
 
 
 @router.delete("/transactions/{tx_id}")

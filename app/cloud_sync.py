@@ -24,6 +24,7 @@ SYNC_TABLES: tuple[str, ...] = (
     "subcategories",
     "category_rules",
     "transactions",
+    "transaction_attachments",
     "import_logs",
     "category_budgets",
     "recurring_bills",
@@ -117,6 +118,16 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         source_file TEXT,
         fingerprint TEXT UNIQUE,
         idempotency_key TEXT,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
+    CREATE TABLE IF NOT EXISTS transaction_attachments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        transaction_id INTEGER UNIQUE NOT NULL,
+        filename TEXT DEFAULT 'receipt.jpg',
+        mime_type TEXT DEFAULT 'image/jpeg',
+        data_url TEXT NOT NULL,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     """,

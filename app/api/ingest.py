@@ -29,6 +29,9 @@ class StagingCommitRow(BaseModel):
     wallet_raw: str
     source_file: str = "staging"
     approved: bool = True
+    receipt_data_url: str | None = None
+    receipt_filename: str | None = None
+    receipt_mime_type: str | None = None
 
 
 class StagingCommitRequest(BaseModel):
@@ -194,6 +197,15 @@ def commit_staging_rows(payload: StagingCommitRequest) -> dict[str, Any]:
                 "memo": r.memo or "",
                 "wallet_raw": r.wallet_raw.strip(),
                 "source_file": r.source_file or "staging",
+                **(
+                    {
+                        "receipt_data_url": r.receipt_data_url,
+                        "receipt_filename": r.receipt_filename or "receipt.jpg",
+                        "receipt_mime_type": r.receipt_mime_type or "image/jpeg",
+                    }
+                    if r.receipt_data_url
+                    else {}
+                ),
             }
         )
 

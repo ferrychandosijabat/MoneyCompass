@@ -457,6 +457,16 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 created_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
+            CREATE TABLE IF NOT EXISTS transaction_attachments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                transaction_id INTEGER UNIQUE NOT NULL REFERENCES transactions(id) ON DELETE CASCADE,
+                filename TEXT DEFAULT 'receipt.jpg',
+                mime_type TEXT DEFAULT 'image/jpeg',
+                data_url TEXT NOT NULL,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+            CREATE INDEX IF NOT EXISTS idx_tx_attachments_tx_id ON transaction_attachments(transaction_id);
+
             -- Incremental LokaFin v2 tables (non-destructive)
             CREATE TABLE IF NOT EXISTS category_budgets (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -762,6 +772,97 @@ def _ensure_wallets_exist(conn: sqlite3.Connection, wallet_names: set[str]) -> N
         )
 
 
+def _validate_attachment_data_url(data_url: str) -> str:
+    clean = (data_url or "").strip()
+    if not clean.startswith("data:image/"):
+        raise ValueError("Format lampiran gambar tidak valid (harus data:image/...).")
+    if len(clean) > 2_000_000:
+        raise ValueError("Ukuran lampiran gambar terlalu besar (maks 1.5 MB).")
+    return clean
+
+
+def _upsert_attachment_in_conn(
+    conn: sqlite3.Connection,
+    tx_id: int,
+    data_url: str,
+    filename: str = "receipt.jpg",
+    mime_type: str = "image/jpeg",
+) -> None:
+    clean_url = _validate_attachment_data_url(data_url)
+    clean_name = (filename or "receipt.jpg").strip()[:160] or "receipt.jpg"
+    clean_mime = (mime_type or "image/jpeg").strip()[:64] or "image/jpeg"
+    conn.execute(
+        """
+        INSERT INTO transaction_attachments (transaction_id, filename, mime_type, data_url)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(transaction_id) DO UPDATE SET
+            filename = excluded.filename,
+            mime_type = excluded.mime_type,
+            data_url = excluded.data_url,
+            created_at = CURRENT_TIMESTAMP
+        """,
+        (int(tx_id), clean_name, clean_mime, clean_url),
+    )
+
+
+def get_transaction_attachment(
+    tx_id: int, db_path: Path | str | None = None
+) -> dict[str, Any] | None:
+    """Return the receipt attachment row for a transaction, or None if absent."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            """
+            SELECT id, transaction_id, filename, mime_type, data_url, created_at
+            FROM transaction_attachments
+            WHERE transaction_id = ?
+            """,
+            (int(tx_id),),
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def upsert_transaction_attachment(
+    tx_id: int,
+    data_url: str,
+    filename: str = "receipt.jpg",
+    mime_type: str = "image/jpeg",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Attach or replace a receipt image on an existing transaction."""
+    init_db(db_path)
+    clean_url = _validate_attachment_data_url(data_url)
+    with get_connection(db_path) as conn:
+        exists = conn.execute(
+            "SELECT 1 FROM transactions WHERE id = ?", (int(tx_id),)
+        ).fetchone()
+        if exists is None:
+            raise ValueError("Transaction not found.")
+        _upsert_attachment_in_conn(conn, int(tx_id), clean_url, filename, mime_type)
+        row = conn.execute(
+            """
+            SELECT id, transaction_id, filename, mime_type, data_url, created_at
+            FROM transaction_attachments
+            WHERE transaction_id = ?
+            """,
+            (int(tx_id),),
+        ).fetchone()
+    return dict(row)
+
+
+def delete_transaction_attachment(
+    tx_id: int, db_path: Path | str | None = None
+) -> bool:
+    """Remove the receipt attachment from a transaction."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM transaction_attachments WHERE transaction_id = ?",
+            (int(tx_id),),
+        )
+    return cur.rowcount > 0
+
+
 def insert_transactions(
     rows: list[dict[str, Any]],
     source_file: str = "manual",
@@ -810,6 +911,11 @@ def insert_transactions(
             if dst_wallet:
                 seen_wallets.add(dst_wallet)
 
+            receipt_data_url = row.get("receipt_data_url")
+            validated_receipt_url: str | None = None
+            if receipt_data_url:
+                validated_receipt_url = _validate_attachment_data_url(str(receipt_data_url))
+
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO transactions (
@@ -836,6 +942,14 @@ def insert_transactions(
             )
             if cur.rowcount == 1:
                 inserted += 1
+                if validated_receipt_url and cur.lastrowid is not None:
+                    _upsert_attachment_in_conn(
+                        conn,
+                        int(cur.lastrowid),
+                        validated_receipt_url,
+                        filename=str(row.get("receipt_filename") or "receipt.jpg"),
+                        mime_type=str(row.get("receipt_mime_type") or "image/jpeg"),
+                    )
             else:
                 skipped += 1
 
@@ -895,14 +1009,23 @@ def fetch_transactions(
     sql = f"""
         SELECT id, timestamp, type, category, COALESCE(subcategory, '') AS subcategory,
                amount, currency, memo, wallet_raw, source_wallet, target_wallet,
-               source_file, fingerprint, created_at
+               source_file, fingerprint, created_at,
+               EXISTS(
+                   SELECT 1 FROM transaction_attachments a
+                   WHERE a.transaction_id = transactions.id
+               ) AS has_receipt
         FROM transactions
         {where_sql}
         ORDER BY timestamp DESC, id ASC
     """
     with get_connection(db_path) as conn:
         rows = conn.execute(sql, params).fetchall()
-    return [dict(r) for r in rows]
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        d = dict(r)
+        d["has_receipt"] = bool(d.get("has_receipt"))
+        out.append(d)
+    return out
 
 
 def update_transaction(
@@ -1006,6 +1129,9 @@ def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
         linked = conn.execute(
             "SELECT id, debt_id FROM debt_payments WHERE transaction_id = ?", (tx_id,)
         ).fetchall()
+        conn.execute(
+            "DELETE FROM transaction_attachments WHERE transaction_id = ?", (tx_id,)
+        )
         cur = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
         if cur.rowcount > 0 and linked:
             affected_debts = {int(r["debt_id"]) for r in linked}

@@ -2,7 +2,12 @@ import React, { useEffect, useRef, useState } from "react";
 import { AlertTriangle, ArrowLeftRight, Camera, CheckCircle2, ChevronRight, Image as ImageIcon, Loader2, Sparkles, X, Zap } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
 import { formatNowDisplay, mergeCategoriesWithDetails } from "../lib/formatters";
-import { formatOcrError, processReceiptImageFile } from "../lib/receiptOcr";
+import {
+  compressReceiptForAttachment,
+  formatOcrError,
+  processReceiptImageFile,
+  ReceiptAttachmentDraft,
+} from "../lib/receiptOcr";
 import {
   CategoryDetail,
   fetchCategories,
@@ -114,6 +119,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const [ocrNotice, setOcrNotice] = useState<string | null>(null);
   const [ocrDupWarning, setOcrDupWarning] = useState<string | null>(null);
   const [ocrDateDisplay, setOcrDateDisplay] = useState<string>("");
+  const [receiptAttachment, setReceiptAttachment] = useState<ReceiptAttachmentDraft | null>(null);
+  const [previewLightboxOpen, setPreviewLightboxOpen] = useState(false);
   const [err, setErr] = useState<string | null>(null);
 
   const wallets = walletItems.length > 0 ? walletItems.map((w) => w.name) : ["BCA", "SeaBank", "GoPay", "Cash"];
@@ -126,6 +133,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setOcrNotice(null);
     setOcrDupWarning(null);
     setOcrDateDisplay("");
+    setReceiptAttachment(null);
+    setPreviewLightboxOpen(false);
     fetchWallets(true, false, accountId)
       .then((ws) => {
         if (ws.length > 0) setWalletItems(ws);
@@ -170,14 +179,17 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setOcrDupWarning(null);
     setOcrNotice("Membaca struk...");
     try {
-      const res = await processReceiptImageFile(
-        file,
-        srcWallet || getLastWallet("BCA"),
-        false
-      );
+      const [res, attachment] = await Promise.all([
+        processReceiptImageFile(file, srcWallet || getLastWallet("BCA"), false),
+        compressReceiptForAttachment(file).catch(() => null),
+      ]);
       const item = res.items[0];
       if (!item) {
         throw new Error("Tidak ada data transaksi yang berhasil diekstrak dari struk.");
+      }
+
+      if (attachment) {
+        setReceiptAttachment(attachment);
       }
 
       setTxType(item.type);
@@ -254,6 +266,13 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           wallet_raw: walletRaw,
           fee_amount: feeVal,
           fee_category: "Admin Bank BCA",
+          ...(receiptAttachment
+            ? {
+                receipt_data_url: receiptAttachment.dataUrl,
+                receipt_filename: receiptAttachment.filename,
+                receipt_mime_type: receiptAttachment.mimeType,
+              }
+            : {}),
         },
         `${txType}: ${memo.trim() || formatIDR(amt)}`
       );
@@ -267,6 +286,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       setOcrNotice(null);
       setOcrDupWarning(null);
       setOcrDateDisplay("");
+      setReceiptAttachment(null);
+      setPreviewLightboxOpen(false);
       const doneMsg = res.queued
         ? "Offline: transaksi masuk Offline Queue & akan sync otomatis."
         : `Tersimpan! ${txType} ${formatIDR(amt)} (${walletRaw})`;
@@ -621,6 +642,39 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           </button>
         </div>
 
+        {receiptAttachment && (
+          <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-2">
+            <button
+              type="button"
+              onClick={() => setPreviewLightboxOpen(true)}
+              title="Lihat foto struk"
+              className="shrink-0 overflow-hidden rounded-md border border-slate-300 bg-white"
+            >
+              <img
+                src={receiptAttachment.dataUrl}
+                alt="Lampiran struk"
+                className="h-12 w-12 object-cover"
+              />
+            </button>
+            <div className="min-w-0 flex-1 leading-tight">
+              <div className="truncate text-xs font-bold text-slate-900">
+                {receiptAttachment.filename}
+              </div>
+              <div className="text-[10px] font-semibold text-teal-700">
+                Dilampirkan sebagai dokumentasi memo
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setReceiptAttachment(null)}
+              aria-label="Hapus lampiran struk"
+              className="rounded p-1 text-slate-500 hover:bg-slate-200 hover:text-red-700"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        )}
+
         {ocrDateDisplay && (
           <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-[11px] text-slate-700">
             <span className="truncate font-semibold">
@@ -695,6 +749,35 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           </button>
         </div>
       </form>
+
+      {previewLightboxOpen && receiptAttachment && (
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setPreviewLightboxOpen(false);
+          }}
+        >
+          <div
+            className="relative max-h-[90vh] max-w-lg overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewLightboxOpen(false)}
+              aria-label="Tutup pratinjau struk"
+              className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <img
+              src={receiptAttachment.dataUrl}
+              alt={receiptAttachment.filename}
+              className="max-h-[82vh] w-auto rounded-xl object-contain"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 };
