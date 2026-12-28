@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-export const LAST_WALLET_KEY = "lokafin_last_wallet";
-export const LAST_DST_WALLET_KEY = "lokafin_last_dst_wallet";
+export const LAST_WALLET_KEY = "mc_last_wallet";
+export const LAST_DST_WALLET_KEY = "mc_last_dst_wallet";
 
 export function getLastWallet(fallback = "BCA"): string {
   try {

@@ -9,7 +9,7 @@ import {
 } from "../lib/receiptOcr";
 import { confirmIfDirty, getLastWallet, setLastWallet } from "../lib/useFormDraft";
 
-const STAGING_SESSION_KEY = "lokafin_draft_staging_session";
+const STAGING_SESSION_KEY = "mc_draft_staging_session";
 
 function readStagingDraft(): { rows: StagingRow[]; summaries: string[] } {
   try {

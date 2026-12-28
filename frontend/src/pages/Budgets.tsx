@@ -55,7 +55,7 @@ export const Budgets: React.FC = () => {
     clearDraft: clearBudgetDraft,
     confirmAndDiscard: confirmDiscardBudget,
   } = useFormDraft(
-    "lokafin_draft_budgets_form",
+    "mc_draft_budgets_form",
     {
       category: "Makan",
       limitAmount: "1500000",

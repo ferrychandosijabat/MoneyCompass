@@ -1,4 +1,4 @@
-"""Batch 1 tests for LokaFin v2.1: migrations backup, Decimal precision, Idempotency-Key, quarantine & ZIP integrity."""
+"""Batch 1 tests for Money Compass v2.1: migrations backup, Decimal precision, Idempotency-Key, quarantine & ZIP integrity."""
 
 from __future__ import annotations
 

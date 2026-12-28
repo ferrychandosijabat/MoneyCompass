@@ -58,7 +58,7 @@ import { useReviewMode } from "../lib/reviewMode";
 import { useTheme } from "../lib/theme";
 import { confirmIfDirty } from "../lib/useFormDraft";
 
-const CAT_CREATE_DRAFT_KEY = "lokafin_draft_category_create";
+const CAT_CREATE_DRAFT_KEY = "mc_draft_category_create";
 
 interface CategoryRule {
   id: number;

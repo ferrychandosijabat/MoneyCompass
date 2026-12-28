@@ -1,4 +1,4 @@
-"""Batch 3 tests for LokaFin v2.1: Mode Review, Quick-Entry sheet, mobile staging cards, Quarantine & modern modules."""
+"""Batch 3 tests for Money Compass v2.1: Mode Review, Quick-Entry sheet, mobile staging cards, Quarantine & modern modules."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ def test_built_bundle_contains_batch3_mobile_ux_and_modern_modules() -> None:
     bundle = "\n".join(p.read_text(encoding="utf-8") for p in js_files)
 
     expected_markers = (
-        "lokafin_review_mode",
+        "mc_review_mode",
         "Mode Review",
         "Quick-Entry 1 Tangan",
         "15rb",

@@ -12,7 +12,7 @@ interface ThemeContextValue {
   setAccent: (next: AccentKey | string) => void;
 }
 
-const STORAGE_KEY = "lokafin_theme";
+const STORAGE_KEY = "mc_theme";
 const ACCENT_STORAGE_KEY = "money_compass_accent";
 
 const ThemeContext = createContext<ThemeContextValue>({

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-const REVIEW_MODE_KEY = "lokafin_review_mode";
+const REVIEW_MODE_KEY = "mc_review_mode";
 const REVIEW_EVENT = "mc-review-mode-updated";
 
 export function readReviewMode(): boolean {

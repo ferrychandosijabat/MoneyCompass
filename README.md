@@ -15,7 +15,7 @@ Money Compass berjalan dalam dua mode fleksibel dengan basis kode yang sama:
 | Mode | Stack | Database | Cocok Untuk |
 | :--- | :--- | :--- | :--- |
 | **Cloud (Vercel + Turso)** | FastAPI Serverless (`api/index.py`) + React/Vite PWA (`frontend/dist`) | SQLite lokal `/tmp/lokafin.db` + sync **Turso HRANA v2** | Akses harian dari HP & laptop di mana saja tanpa laptop nyala |
-| **Lokal / Self-Hosted** | FastAPI + Uvicorn (atau Docker / Streamlit legacy UI) | SQLite WAL (`data/lokafin.db`) | Privasi penuh, OCR struk gambar lokal (OpenCV + RapidOCR) |
+| **Lokal / Self-Hosted** | FastAPI + Uvicorn (atau Docker) | SQLite WAL (`data/lokafin.db`) | Privasi penuh, OCR struk gambar lokal (OpenCV + RapidOCR) |
 
 ---
 
@@ -134,10 +134,8 @@ Header wajib: `Date,Type,Category,Amount,Currency,Memo,Wallet`
 │   │   ├── seabank_statement_parser.py
 │   │   ├── bni_statement_parser.py
 │   │   └── receipt_regex.py
-│   ├── ui/                       # UI Streamlit (legacy v1)
 │   ├── cloud_sync.py             # Sinkronisasi Turso HRANA v2 (auto-pull/push)
-│   ├── database.py               # Skema SQLite, WAL, migrasi inkremental & backup
-│   └── main.py                   # Entrypoint Streamlit
+│   └── database.py               # Skema SQLite, WAL, migrasi inkremental & backup
 ├── frontend/                     # React + Vite + Tailwind PWA
 │   ├── public/
 │   │   ├── manifest.json         # Konfigurasi install PWA
@@ -148,7 +146,7 @@ Header wajib: `Date,Type,Category,Amount,Currency,Memo,Wallet`
 │       ├── components/           # DailyTransactionList, QuickEntrySheet, ColorPalette, Visuals
 │       ├── lib/                  # api.ts, offlineQueue.ts, useFormDraft.ts, theme.tsx
 │       └── pages/                # Dashboard, TransactionPage, Calendar, Statistic, Wallets, Categories, Budgets, Goals, Bills, Debts, Settings, Staging, Export
-├── tests/                        # 61 unit & integration tests (pytest)
+├── tests/                        # Unit & integration tests (pytest)
 ├── vercel.json                   # Konfigurasi build & routing Vercel
 ├── requirements.txt              # Dependensi lengkap (lokal & Vercel)
 ├── requirements-vercel.txt       # Daftar dependensi ramping (tanpa Streamlit/Plotly/pytest)
@@ -239,11 +237,6 @@ $env:LOKAFIN_AUTH_TOKEN = "password-anda"
 
 # 4. Jalankan server
 .\.venv\Scripts\uvicorn.exe app.api.main:app --host 0.0.0.0 --port 8000
-```
-
-### Mode Streamlit (Legacy UI v1)
-```powershell
-.\.venv\Scripts\streamlit.exe run app/main.py
 ```
 
 ### Docker Compose

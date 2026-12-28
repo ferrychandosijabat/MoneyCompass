@@ -45,7 +45,7 @@ export const InsightsHub: React.FC = () => {
   const [bills, setBills] = useState<RecurringBill[]>([]);
   const [quarantine, setQuarantine] = useState<QuarantineItem[]>([]);
   const [paydayDay, setPaydayDay] = useState<number>(() => {
-    const saved = Number(localStorage.getItem("lokafin_payday_day") || "25");
+    const saved = Number(localStorage.getItem("mc_payday_day") || "25");
     return saved >= 1 && saved <= 31 ? saved : 25;
   });
 
@@ -286,7 +286,7 @@ export const InsightsHub: React.FC = () => {
               onChange={(e) => {
                 const v = Math.min(31, Math.max(1, parseInt(e.target.value, 10) || 25));
                 setPaydayDay(v);
-                localStorage.setItem("lokafin_payday_day", String(v));
+                localStorage.setItem("mc_payday_day", String(v));
               }}
               className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-center font-bold"
             />

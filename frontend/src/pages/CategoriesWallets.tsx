@@ -55,7 +55,7 @@ import { useReviewMode } from "../lib/reviewMode";
 import { useTheme } from "../lib/theme";
 import { confirmIfDirty } from "../lib/useFormDraft";
 
-const WALLET_CREATE_DRAFT_KEY = "lokafin_draft_wallet_create";
+const WALLET_CREATE_DRAFT_KEY = "mc_draft_wallet_create";
 
 export const CategoriesWallets: React.FC<{
   accountId?: number | null;

@@ -88,7 +88,7 @@ const DEFAULT_PREFS: Preferences = {
   currency_format: "Rp 1.000.000",
 };
 
-const STAGING_SESSION_KEY = "lokafin_draft_staging_session";
+const STAGING_SESSION_KEY = "mc_draft_staging_session";
 
 function AppShell() {
   const { isDark, toggleTheme, setAccent } = useTheme();

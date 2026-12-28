@@ -1,4 +1,4 @@
-"""Unit tests for LokaFin v2 core features: WAL migration, budgets, recurring bills, and debts."""
+"""Unit tests for Money Compass v2 core features: WAL migration, budgets, recurring bills, and debts."""
 
 from __future__ import annotations
 

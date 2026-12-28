@@ -35,7 +35,7 @@ export const Debts: React.FC = () => {
     clearDraft: clearDebtDraft,
     confirmAndDiscard: confirmDiscardDebt,
   } = useFormDraft(
-    "lokafin_draft_debts_create",
+    "mc_draft_debts_create",
     {
       title: "",
       debtType: "RECEIVABLE" as "DEBT_OWED" | "RECEIVABLE",

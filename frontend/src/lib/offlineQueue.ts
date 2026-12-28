@@ -1,4 +1,4 @@
-export const OFFLINE_QUEUE_KEY = "lokafin_offline_queue";
+export const OFFLINE_QUEUE_KEY = "mc_offline_queue";
 
 export interface OfflineMutationItem {
   idempotencyKey: string;

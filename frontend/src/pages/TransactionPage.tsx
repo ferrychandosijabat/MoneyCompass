@@ -63,7 +63,7 @@ import {
 
 export type TransactionPageMode = "detail" | "edit" | "duplicate" | "create";
 
-const MANUAL_DRAFT_KEY = "lokafin_draft_dashboard_manual";
+const MANUAL_DRAFT_KEY = "mc_draft_dashboard_manual";
 
 interface TransactionPageProps {
   mode: TransactionPageMode;

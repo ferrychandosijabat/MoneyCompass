@@ -48,7 +48,7 @@ export const RecurringBills: React.FC = () => {
     clearDraft: clearBillDraft,
     confirmAndDiscard: confirmDiscardBill,
   } = useFormDraft(
-    "lokafin_draft_bills_form",
+    "mc_draft_bills_form",
     {
       title: "Kos",
       category: "Kos",

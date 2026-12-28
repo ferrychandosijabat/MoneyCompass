@@ -1,4 +1,4 @@
-"""Unit & integration tests for LokaFin v2 UX/logic sync, copy budgets, income isolation, and UI bundle."""
+"""Unit & integration tests for Money Compass v2 UX/logic sync, copy budgets, income isolation, and UI bundle."""
 
 from __future__ import annotations
 
@@ -223,11 +223,11 @@ def test_built_frontend_contains_ux_mobile_and_dark_mode_features(
     css_bundle = "\n".join(p.read_text(encoding="utf-8") for p in css_files)
 
     for marker in (
-        "lokafin_theme",
-        "lokafin_draft_dashboard_manual",
-        "lokafin_draft_staging_session",
-        "lokafin_draft_budgets_form",
-        "lokafin_last_wallet",
+        "mc_theme",
+        "mc_draft_dashboard_manual",
+        "mc_draft_staging_session",
+        "mc_draft_budgets_form",
+        "mc_last_wallet",
         "Pilih Semua Non-Duplikat",
         "Salin Anggaran Bulan Lalu",
         "Foto Struk",

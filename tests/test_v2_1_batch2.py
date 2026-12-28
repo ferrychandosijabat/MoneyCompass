@@ -1,4 +1,4 @@
-"""Batch 2 tests for LokaFin v2.1: PWA manifest, Service Worker offline shell, HttpOnly cookie auth, and offline queue."""
+"""Batch 2 tests for Money Compass v2.1: PWA manifest, Service Worker offline shell, HttpOnly cookie auth, and offline queue."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def test_built_bundle_has_offline_queue_and_lan_badge() -> None:
     assert js_files
     bundle = "\n".join(p.read_text(encoding="utf-8") for p in js_files)
     for marker in (
-        "lokafin_offline_queue",
+        "mc_offline_queue",
         "Idempotency-Key",
         "Money Compass",
         "Offline Queue",

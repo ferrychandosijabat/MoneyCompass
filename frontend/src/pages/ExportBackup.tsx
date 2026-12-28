@@ -401,8 +401,8 @@ export const ExportBackup: React.FC = () => {
         </div>
         <ul className="mt-2 list-disc space-y-1 pl-5 text-xs text-slate-800">
           <li>
-            <strong>Cloud Gratis 24/7 (Hugging Face Spaces + Turso):</strong> Laptop tidak perlu menyala. Ikuti panduan singkat di{" "}
-            <code className="rounded bg-white px-1.5 py-0.5 font-mono">DEPLOY_CLOUD_GRATIS.md</code>, lalu pindahkan data dengan <strong>Download JSON Snapshot &rarr; Restore JSON</strong>.
+            <strong>Cloud Gratis 24/7 (Vercel + Turso):</strong> Laptop tidak perlu menyala. Ikuti panduan singkat di{" "}
+            <code className="rounded bg-white px-1.5 py-0.5 font-mono">DEPLOY_VERCEL.md</code>, lalu pindahkan data dengan <strong>Download JSON Snapshot &rarr; Restore JSON</strong>.
           </li>
           <li>
             <strong>Satu Wi-Fi (LAN):</strong> Buka{" "}
