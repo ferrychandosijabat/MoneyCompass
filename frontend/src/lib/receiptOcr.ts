@@ -156,17 +156,30 @@ async function createSafeTesseractWorker(
   }
 }
 
-async function runBrowserTesseractOcr(file: File): Promise<{ text: string; elapsedMs: number }> {
+function throwIfAborted(signal?: AbortSignal): void {
+  if (signal?.aborted) {
+    throw new DOMException("Proses dibatalkan", "AbortError");
+  }
+}
+
+async function runBrowserTesseractOcr(
+  file: File,
+  signal?: AbortSignal
+): Promise<{ text: string; elapsedMs: number }> {
+  throwIfAborted(signal);
   const t0 = performance.now();
   const blob = await preprocessImageForBrowserOcr(file);
+  throwIfAborted(signal);
+
   const workerPath = new URL(tesseractWorkerUrl, window.location.origin).href;
   const corePath = new URL(tesseractCoreUrl, window.location.origin).href;
   const localLangPath = new URL("/assets/tessdata", window.location.origin).href;
 
-  let worker;
+  let worker: Awaited<ReturnType<typeof createSafeTesseractWorker>> | undefined;
   try {
     worker = await createSafeTesseractWorker(localLangPath, workerPath, corePath);
   } catch {
+    throwIfAborted(signal);
     worker = await createSafeTesseractWorker(
       "https://tessdata.projectnaptha.com/4.0.0",
       workerPath,
@@ -174,8 +187,24 @@ async function runBrowserTesseractOcr(file: File): Promise<{ text: string; elaps
     );
   }
 
+  let onAbort: (() => void) | null = null;
   try {
-    const result = await worker.recognize(blob);
+    throwIfAborted(signal);
+    const activeWorker = worker;
+    const abortPromise = signal
+      ? new Promise<never>((_, reject) => {
+          onAbort = () => {
+            activeWorker.terminate().catch(() => {});
+            reject(new DOMException("Proses dibatalkan", "AbortError"));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+        })
+      : null;
+
+    const result = abortPromise
+      ? await Promise.race([activeWorker.recognize(blob), abortPromise])
+      : await activeWorker.recognize(blob);
+    throwIfAborted(signal);
     const text = (result.data.text || "").trim();
     if (!text) {
       throw new Error(
@@ -185,9 +214,15 @@ async function runBrowserTesseractOcr(file: File): Promise<{ text: string; elaps
     const elapsedMs = Math.round(performance.now() - t0);
     return { text, elapsedMs };
   } catch (err) {
+    if (signal?.aborted) {
+      throw new DOMException("Proses dibatalkan", "AbortError");
+    }
     throw err instanceof Error ? err : new Error(formatOcrError(err));
   } finally {
-    await worker.terminate().catch(() => {});
+    if (signal && onAbort) {
+      signal.removeEventListener("abort", onAbort);
+    }
+    await worker?.terminate().catch(() => {});
   }
 }
 
@@ -238,8 +273,10 @@ export async function compressReceiptForAttachment(
 export async function processReceiptImageFile(
   file: File,
   defaultWallet: string,
-  saveArchive = false
+  saveArchive = false,
+  options?: { signal?: AbortSignal; silentLoading?: boolean }
 ): Promise<ReceiptOcrResult> {
+  throwIfAborted(options?.signal);
   const fd = new FormData();
   fd.append("file", file);
   fd.append("default_wallet", defaultWallet);
@@ -249,8 +286,16 @@ export async function processReceiptImageFile(
     return await apiFetch<ReceiptOcrResult>("/api/ingest/ocr", {
       method: "POST",
       body: fd,
+      signal: options?.signal,
+      skipGlobalLoading: options?.silentLoading,
     });
   } catch (err) {
+    if (
+      options?.signal?.aborted ||
+      (err instanceof DOMException && err.name === "AbortError")
+    ) {
+      throw new DOMException("Proses dibatalkan", "AbortError");
+    }
     const msg = formatOcrError(err, "");
     const serverOcrUnavailable =
       err instanceof ApiError &&
@@ -263,11 +308,15 @@ export async function processReceiptImageFile(
       throw err instanceof Error ? err : new Error(formatOcrError(err));
     }
 
-    const stop = beginGlobalLoading("Membaca teks struk di browser...");
+    const stop = options?.silentLoading
+      ? () => {}
+      : beginGlobalLoading("Membaca teks struk di browser...");
     try {
-      const { text, elapsedMs } = await runBrowserTesseractOcr(file);
+      const { text, elapsedMs } = await runBrowserTesseractOcr(file, options?.signal);
       return await apiFetch<ReceiptOcrResult>("/api/ingest/ocr-text", {
         method: "POST",
+        signal: options?.signal,
+        skipGlobalLoading: options?.silentLoading,
         body: JSON.stringify({
           raw_text: text,
           filename: file.name || "mobile_receipt.jpg",
@@ -276,6 +325,12 @@ export async function processReceiptImageFile(
         }),
       });
     } catch (innerErr) {
+      if (
+        options?.signal?.aborted ||
+        (innerErr instanceof DOMException && innerErr.name === "AbortError")
+      ) {
+        throw new DOMException("Proses dibatalkan", "AbortError");
+      }
       throw innerErr instanceof Error
         ? innerErr
         : new Error(formatOcrError(innerErr));

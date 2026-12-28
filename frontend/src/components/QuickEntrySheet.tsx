@@ -99,20 +99,22 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 }) => {
   const camInputRef = useRef<HTMLInputElement | null>(null);
   const galInputRef = useRef<HTMLInputElement | null>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const requestEpochRef = useRef(0);
   const [walletItems, setWalletItems] = useState<WalletBalance[]>([]);
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
   const [categories, setCategories] = useState<string[]>(["Makan", "Transportasi", "Belanja", "Others"]);
   const [pickerView, setPickerView] = useState<null | "wallet-src" | "wallet-dst" | "category">(null);
   const [txType, setTxType] = useState<"Expense" | "Income" | "Transfer">("Expense");
   const [naturalText, setNaturalText] = useState("");
-  const [amount, setAmount] = useState("25000");
+  const [amount, setAmount] = useState("");
   const [memo, setMemo] = useState("");
   const [category, setCategory] = useState("");
   const [subcategory, setSubcategory] = useState("");
   const [srcWallet, setSrcWallet] = useState(() => getLastWallet("BCA"));
   const [dstWallet, setDstWallet] = useState(() => getLastTransferTarget("SeaBank"));
   const [feeEnabled, setFeeEnabled] = useState(false);
-  const [feeAmount, setFeeAmount] = useState("2500");
+  const [feeAmount, setFeeAmount] = useState("");
   const [zeroMode, setZeroMode] = useState<"none" | "000">("none");
   const [busy, setBusy] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -125,16 +127,30 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
 
   const wallets = walletItems.length > 0 ? walletItems.map((w) => w.name) : ["BCA", "SeaBank", "GoPay", "Cash"];
 
-  useEffect(() => {
-    if (!open) return;
+  const resetAllFormFields = () => {
     setErr(null);
     setPickerView(null);
+    setTxType("Expense");
+    setNaturalText("");
+    setAmount("");
+    setMemo("");
+    setCategory("");
+    setSubcategory("");
+    setFeeEnabled(false);
+    setFeeAmount("");
     setOcrBusy(false);
     setOcrNotice(null);
     setOcrDupWarning(null);
     setOcrDateDisplay("");
     setReceiptAttachment(null);
     setPreviewLightboxOpen(false);
+    if (camInputRef.current) camInputRef.current.value = "";
+    if (galInputRef.current) galInputRef.current.value = "";
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    resetAllFormFields();
     fetchWallets(true, false, accountId)
       .then((ws) => {
         if (ws.length > 0) setWalletItems(ws);
@@ -171,18 +187,39 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     }
   };
 
+  const handleRequestClose = () => {
+    if (busy || ocrBusy) {
+      requestEpochRef.current += 1;
+      activeAbortRef.current?.abort();
+      activeAbortRef.current = null;
+      notifyFeedback("info", "Proses dibatalkan");
+    }
+    resetAllFormFields();
+    setBusy(false);
+    onClose();
+  };
+
   const handleReceiptFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
     const file = files[0];
+    const epoch = ++requestEpochRef.current;
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
     setOcrBusy(true);
     setErr(null);
     setOcrDupWarning(null);
     setOcrNotice("Membaca struk...");
     try {
       const [res, attachment] = await Promise.all([
-        processReceiptImageFile(file, srcWallet || getLastWallet("BCA"), false),
+        processReceiptImageFile(file, srcWallet || getLastWallet("BCA"), false, {
+          signal: controller.signal,
+          silentLoading: true,
+        }),
         compressReceiptForAttachment(file).catch(() => null),
       ]);
+      if (controller.signal.aborted || epoch !== requestEpochRef.current) return;
       const item = res.items[0];
       if (!item) {
         throw new Error("Tidak ada data transaksi yang berhasil diekstrak dari struk.");
@@ -224,14 +261,22 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           item.dup_detail || "Terdeteksi mirip transaksi yang sudah ada."
         );
       }
-      notifyFeedback("info", "Struk terbaca! Periksa form lalu tekan Simpan Cepat.");
     } catch (error) {
+      if (
+        controller.signal.aborted ||
+        epoch !== requestEpochRef.current ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
       const msg = formatOcrError(error);
       setErr(msg);
       setOcrNotice(null);
-      notifyFeedback("error", msg);
     } finally {
-      setOcrBusy(false);
+      if (epoch === requestEpochRef.current) {
+        setOcrBusy(false);
+        activeAbortRef.current = null;
+      }
       if (camInputRef.current) camInputRef.current.value = "";
       if (galInputRef.current) galInputRef.current.value = "";
     }
@@ -249,6 +294,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       setErr("Dompet sumber dan tujuan tidak boleh sama.");
       return;
     }
+
+    const epoch = ++requestEpochRef.current;
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
 
     setBusy(true);
     try {
@@ -274,20 +324,13 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               }
             : {}),
         },
-        `${txType}: ${memo.trim() || formatIDR(amt)}`
+        `${txType}: ${memo.trim() || formatIDR(amt)}`,
+        { signal: controller.signal }
       );
+      if (controller.signal.aborted || epoch !== requestEpochRef.current) return;
       setLastWallet(srcWallet);
       if (txType === "Transfer") setLastTransferTarget(dstWallet);
-      setNaturalText("");
-      setMemo("");
-      setCategory("");
-      setSubcategory("");
-      setFeeEnabled(false);
-      setOcrNotice(null);
-      setOcrDupWarning(null);
-      setOcrDateDisplay("");
-      setReceiptAttachment(null);
-      setPreviewLightboxOpen(false);
+      resetAllFormFields();
       const doneMsg = res.queued
         ? "Offline: transaksi masuk Offline Queue & akan sync otomatis."
         : `Tersimpan! ${txType} ${formatIDR(amt)} (${walletRaw})`;
@@ -295,11 +338,21 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       onSuccess(doneMsg);
       onClose();
     } catch (error) {
+      if (
+        controller.signal.aborted ||
+        epoch !== requestEpochRef.current ||
+        (error instanceof DOMException && error.name === "AbortError")
+      ) {
+        return;
+      }
       const msg = error instanceof Error ? error.message : "Gagal menyimpan.";
       setErr(msg);
       notifyFeedback("error", msg);
     } finally {
-      setBusy(false);
+      if (epoch === requestEpochRef.current) {
+        setBusy(false);
+        activeAbortRef.current = null;
+      }
     }
   };
 
@@ -308,7 +361,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-        onClick={onClose}
+        onClick={handleRequestClose}
       >
         <div
           onClick={(e) => e.stopPropagation()}
@@ -339,7 +392,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     return (
       <div
         className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-        onClick={onClose}
+        onClick={handleRequestClose}
       >
         <div
           onClick={(e) => e.stopPropagation()}
@@ -367,7 +420,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   return (
     <div
       className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-      onClick={onClose}
+      onClick={handleRequestClose}
     >
       <form
         onSubmit={handleSubmit}
@@ -381,7 +434,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={handleRequestClose}
+            aria-label="Tutup"
             className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
           >
             <X className="h-5 w-5" />
@@ -533,23 +587,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             </div>
           ) : (
             <div>
-              <div className="mb-0.5 flex items-center justify-between">
-                <label className="text-[11px] font-semibold text-slate-600">
-                  Kategori
-                </label>
-                {category && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setCategory("");
-                      setSubcategory("");
-                    }}
-                    className="text-[10px] font-semibold text-teal-700 hover:underline"
-                  >
-                    Auto
-                  </button>
-                )}
-              </div>
+              <label className="mb-0.5 block text-[11px] font-semibold text-slate-600">
+                Kategori
+              </label>
               <button
                 type="button"
                 onClick={() => setPickerView("category")}

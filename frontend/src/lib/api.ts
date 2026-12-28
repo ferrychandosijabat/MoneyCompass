@@ -590,10 +590,11 @@ export async function deleteWallet(walletId: number): Promise<{ deleted: boolean
 
 export async function apiFetch<T>(
   path: string,
-  options: RequestInit = {}
+  options: RequestInit & { skipGlobalLoading?: boolean } = {}
 ): Promise<T> {
-  const headers = new Headers(options.headers || {});
-  if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
+  const { skipGlobalLoading, ...fetchOptions } = options;
+  const headers = new Headers(fetchOptions.headers || {});
+  if (!(fetchOptions.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const savedTok = localStorage.getItem("lokafin_token");
@@ -601,17 +602,18 @@ export async function apiFetch<T>(
     headers.set("X-LokaFin-Token", savedTok);
   }
 
-  const method = (options.method || "GET").toUpperCase();
+  const method = (fetchOptions.method || "GET").toUpperCase();
   const isMutation = method !== "GET" && method !== "HEAD";
-  const stopLoading = isMutation
-    ? beginGlobalLoading(
-        method === "DELETE" ? "Menghapus data..." : "Menyimpan data..."
-      )
-    : () => {};
+  const stopLoading =
+    isMutation && !skipGlobalLoading
+      ? beginGlobalLoading(
+          method === "DELETE" ? "Menghapus data..." : "Menyimpan data..."
+        )
+      : () => {};
 
   try {
     const res = await fetch(path, {
-      ...options,
+      ...fetchOptions,
       headers,
       credentials: "include",
     });
@@ -635,7 +637,8 @@ export async function apiFetch<T>(
 
 export async function postTransactionIdempotent(
   payload: Record<string, unknown>,
-  label = "Transaksi"
+  label = "Transaksi",
+  options?: { signal?: AbortSignal }
 ): Promise<{ inserted: number; skipped: number; queued?: boolean; idempotencyKey: string }> {
   const idemKey = generateIdempotencyKey("tx");
   try {
@@ -647,11 +650,16 @@ export async function postTransactionIdempotent(
       method: "POST",
       headers: { "Idempotency-Key": idemKey },
       body: JSON.stringify(payload),
+      signal: options?.signal,
     });
     return { ...res, queued: false, idempotencyKey: idemKey };
   } catch (err) {
-    // Only queue when offline / network unreachable (not HTTP 4xx/5xx validation errors)
-    if (err instanceof ApiError) {
+    // Only queue when offline / network unreachable (not AbortError or HTTP 4xx/5xx validation errors)
+    if (
+      err instanceof ApiError ||
+      options?.signal?.aborted ||
+      (err instanceof DOMException && err.name === "AbortError")
+    ) {
       throw err;
     }
     enqueueOfflineMutation({
