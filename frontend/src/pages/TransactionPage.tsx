@@ -11,7 +11,6 @@ import {
   Pencil,
   Plus,
   Trash2,
-  X,
 } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
 import { mergeCategoriesWithDetails } from "../lib/formatters";
@@ -22,6 +21,7 @@ import {
 } from "../lib/receiptOcr";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ImageLightbox } from "../components/ImageLightbox";
 import {
   CATEGORY_ICON_TEMPLATES,
   CategoryIcon,
@@ -798,31 +798,11 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           onCancel={() => setConfirmDelete(false)}
         />
 
-        {lightboxUrl && (
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-            onClick={() => setLightboxUrl(null)}
-          >
-            <div
-              className="relative max-h-[90vh] max-w-2xl overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <button
-                type="button"
-                onClick={() => setLightboxUrl(null)}
-                aria-label="Tutup pratinjau struk"
-                className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
-              >
-                <X className="h-4 w-4" />
-              </button>
-              <img
-                src={lightboxUrl}
-                alt="Foto struk"
-                className="max-h-[82vh] w-auto rounded-xl object-contain"
-              />
-            </div>
-          </div>
-        )}
+        <ImageLightbox
+          src={lightboxUrl}
+          alt={savedAttachment?.filename || "Foto struk"}
+          onClose={() => setLightboxUrl(null)}
+        />
       </div>
     );
   }
@@ -1408,31 +1388,11 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
         </div>
       </form>
 
-      {lightboxUrl && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-          onClick={() => setLightboxUrl(null)}
-        >
-          <div
-            className="relative max-h-[90vh] max-w-2xl overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setLightboxUrl(null)}
-              aria-label="Tutup pratinjau struk"
-              className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <img
-              src={lightboxUrl}
-              alt="Foto struk"
-              className="max-h-[82vh] w-auto rounded-xl object-contain"
-            />
-          </div>
-        </div>
-      )}
+      <ImageLightbox
+        src={lightboxUrl}
+        alt={draftAttachment?.filename || "Foto struk"}
+        onClose={() => setLightboxUrl(null)}
+      />
     </div>
   );
 };

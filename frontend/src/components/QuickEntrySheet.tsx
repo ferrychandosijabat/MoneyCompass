@@ -20,6 +20,7 @@ import {
 } from "../lib/api";
 import { BottomSheet } from "./BottomSheet";
 import { CategoryPickerPage } from "./CategoryPickerPage";
+import { ImageLightbox } from "./ImageLightbox";
 import { CategoryIcon } from "./CategoryVisuals";
 import { WalletPickerPage } from "./WalletPickerPage";
 import { WalletIcon } from "./WalletVisuals";
@@ -935,34 +936,11 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         </form>
       </BottomSheet>
 
-      {previewLightboxOpen && receiptAttachment && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/80 p-4"
-          onClick={(e) => {
-            e.stopPropagation();
-            setPreviewLightboxOpen(false);
-          }}
-        >
-          <div
-            className="relative max-h-[90vh] max-w-lg overflow-auto rounded-2xl bg-white p-2 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setPreviewLightboxOpen(false)}
-              aria-label="Tutup pratinjau struk"
-              className="absolute right-3 top-3 rounded-full bg-slate-900/75 p-1.5 text-white hover:bg-slate-900"
-            >
-              <X className="h-4 w-4" />
-            </button>
-            <img
-              src={receiptAttachment.dataUrl}
-              alt={receiptAttachment.filename}
-              className="max-h-[82vh] w-auto rounded-xl object-contain"
-            />
-          </div>
-        </div>
-      )}
+      <ImageLightbox
+        src={previewLightboxOpen && receiptAttachment ? receiptAttachment.dataUrl : null}
+        alt={receiptAttachment?.filename || "Foto struk"}
+        onClose={() => setPreviewLightboxOpen(false)}
+      />
     </>
   );
 };
