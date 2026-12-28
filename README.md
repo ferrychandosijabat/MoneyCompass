@@ -3,7 +3,7 @@
 Aplikasi pencatat dan pengelola keuangan pribadi **mobile-first** yang mendukung mode **local-first / offline-first** sekaligus **cloud deploy gratis** via **Vercel + Turso (libSQL)**.
 
 - **Live App:** https://money-compass-app.vercel.app
-- **Repository:** https://github.com/ferrychandosijabat/LocaFin
+- **Repository:** https://github.com/ferrychandosijabat/MoneyCompass
 - **Auto-Deploy:** Aktif — setiap `git push` ke branch `main` otomatis membangun & memperbarui Vercel.
 
 ---

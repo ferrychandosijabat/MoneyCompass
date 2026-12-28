@@ -5,7 +5,7 @@ description: Development, debugging, testing, and Vercel+Turso deployment guide 
 
 # Money Compass Engineering Skill
 
-Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan repositori **Money Compass** (`ferrychandosijabat/LocaFin`).
+Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan repositori **Money Compass** (`ferrychandosijabat/MoneyCompass`).
 
 ## Golden Rules (Wajib Dipatuhi)
 
