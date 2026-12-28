@@ -13,7 +13,10 @@ import {
   Trash2,
 } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
-import { mergeCategoriesWithDetails } from "../lib/formatters";
+import {
+  mergeCategoriesWithDetails,
+  resolveTransactionIconBg,
+} from "../lib/formatters";
 import {
   compressReceiptForAttachment,
   formatOcrError,
@@ -510,8 +513,21 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   };
 
   const catStyle = tx ? catDetails.find((c) => c.name === tx.category) : undefined;
+  const walletStyleObj = tx
+    ? wallets.find((w) => w.name === (tx.source_wallet || tx.wallet_raw))
+    : undefined;
   const isTransfer = tx ? tx.type === "Transfer" : type === "Transfer";
-  const iconBg = isTransfer ? "#0284C7" : catStyle?.color || "#0F766E";
+  const iconBg = tx
+    ? resolveTransactionIconBg(
+        tx,
+        catStyle ? { [tx.category]: { color: catStyle.color, icon: catStyle.icon } } : undefined,
+        walletStyleObj
+          ? { [walletStyleObj.name]: { color: walletStyleObj.color, icon: walletStyleObj.icon } }
+          : undefined
+      )
+    : isTransfer
+    ? "#0284C7"
+    : "#475569";
   const amtColor = isTransfer
     ? "#0284C7"
     : tx?.type === "Income"

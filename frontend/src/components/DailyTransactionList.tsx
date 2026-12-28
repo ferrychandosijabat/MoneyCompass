@@ -3,6 +3,7 @@ import { ArrowLeftRight, Paperclip, Trash2 } from "lucide-react";
 import { CategoryIcon } from "./CategoryVisuals";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { CategoryStyle, formatIDR, TransactionRow } from "../lib/api";
+import { resolveTransactionIconBg } from "../lib/formatters";
 
 export function formatDayHeader(
   dayKey: string,
@@ -21,6 +22,7 @@ export function formatDayHeader(
 interface DailyTransactionListProps {
   transactions: TransactionRow[];
   categoryStyles?: Record<string, CategoryStyle>;
+  walletStyles?: Record<string, CategoryStyle>;
   /** When set to a specific wallet (not "Semua"), uses wallet_effect for net & row amounts. */
   walletScope?: string;
   dateLocale?: string;
@@ -34,6 +36,7 @@ interface DailyTransactionListProps {
 export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
   transactions,
   categoryStyles,
+  walletStyles,
   walletScope = "Semua",
   dateLocale = "id-ID",
   incomeColor = "#059669",
@@ -128,10 +131,7 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                     : t.amount;
                 const isTransferAll = t.type === "Transfer" && !isSingleWallet;
                 const catStyle = categoryStyles?.[t.category];
-                const iconBg =
-                  t.type === "Transfer"
-                    ? "#0284C7"
-                    : catStyle?.color || "#0F766E";
+                const iconBg = resolveTransactionIconBg(t, categoryStyles, walletStyles);
                 const primaryBase = t.memo?.trim()
                   ? t.memo.trim()
                   : t.category;

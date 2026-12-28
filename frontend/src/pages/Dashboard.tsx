@@ -348,6 +348,12 @@ export const Dashboard: React.FC<Props> = ({
         <DailyTransactionList
           transactions={displayedTransactions}
           categoryStyles={data?.category_styles}
+          walletStyles={Object.fromEntries(
+            (data?.wallet_balances || []).map((w) => [
+              w.name,
+              { color: w.color, icon: w.icon },
+            ])
+          )}
           walletScope={wallet}
           dateLocale={dateLocale}
           incomeColor={incomeColor}

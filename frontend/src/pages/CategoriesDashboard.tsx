@@ -1093,6 +1093,9 @@ export const CategoriesDashboard: React.FC<{
           <DailyTransactionList
             transactions={periodTxs}
             categoryStyles={categoryStylesMap}
+            walletStyles={Object.fromEntries(
+              wallets.map((w) => [w.name, { color: w.color, icon: w.icon }])
+            )}
             walletScope={selectedWalletFilter || "Semua"}
             dateLocale={dateLocale}
             incomeColor={incomeColor}

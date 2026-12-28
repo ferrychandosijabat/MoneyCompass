@@ -859,6 +859,9 @@ export const CategoriesWallets: React.FC<{
           <DailyTransactionList
             transactions={periodTxs}
             categoryStyles={categoryStylesMap}
+            walletStyles={Object.fromEntries(
+              wallets.map((w) => [w.name, { color: w.color, icon: w.icon }])
+            )}
             walletScope={selectedWalletObj.name}
             dateLocale={dateLocale}
             incomeColor={incomeColor}
