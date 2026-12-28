@@ -224,7 +224,10 @@ export function parseQuickText(
     }
   }
 
-  const memo = working.replace(/\s+/g, " ").trim();
+  const memo = working
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/\S+/g, (w) => w.charAt(0).toUpperCase() + w.slice(1).toLowerCase());
   return { memo, amount, wallet, category, subcategory, txType };
 }
 
