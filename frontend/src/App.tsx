@@ -26,6 +26,7 @@ import {
 } from "lucide-react";
 import { FeedbackHost } from "./components/FeedbackHost";
 import { QuickEntrySheet } from "./components/QuickEntrySheet";
+import { notifyFeedback } from "./lib/feedback";
 import {
   AccountItem,
   apiFetch,
@@ -222,7 +223,6 @@ function AppShell() {
     typeof navigator !== "undefined" ? navigator.onLine : true
   );
   const [queueCount, setQueueCount] = useState<number>(() => getOfflineQueue().length);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
 
   const checkAuth = async () => {
     try {
@@ -243,8 +243,7 @@ function AppShell() {
     const res = await flushOfflineQueue();
     setQueueCount(res.remaining);
     if (res.synced > 0) {
-      setSyncNotice(`${res.synced} transaksi offline berhasil disinkronkan!`);
-      setTimeout(() => setSyncNotice(null), 4000);
+      notifyFeedback("success", `${res.synced} transaksi offline berhasil disinkronkan!`);
     }
     if (res.authRequired) {
       await checkAuth();
@@ -322,11 +321,12 @@ function AppShell() {
       setNewAccName("");
       setAddingAccount(false);
       setAccMenuOpen(false);
-      setSyncNotice(`Akun "${clean}" berhasil ditambahkan.`);
-      setTimeout(() => setSyncNotice(null), 3000);
+      notifyFeedback("success", `Akun "${clean}" berhasil ditambahkan.`);
     } catch (err) {
-      setSyncNotice(err instanceof Error ? err.message : "Gagal menambah akun.");
-      setTimeout(() => setSyncNotice(null), 3500);
+      notifyFeedback(
+        "error",
+        err instanceof Error ? err.message : "Gagal menambah akun."
+      );
     } finally {
       setAccBusy(false);
     }
@@ -676,14 +676,6 @@ function AppShell() {
 
       <FeedbackHost />
 
-      {syncNotice && (
-        <div className="mx-auto max-w-7xl px-4 pt-3">
-          <div className="rounded-lg border border-teal-300 bg-teal-50 px-4 py-2 text-xs font-semibold text-teal-800 shadow-sm">
-            {syncNotice}
-          </div>
-        </div>
-      )}
-
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5 md:py-6">
         {txView && (
           <TransactionPage
@@ -788,9 +780,8 @@ function AppShell() {
           setQuickOpen(false);
           setQuickDefaultDate(undefined);
         }}
-        onSuccess={(notice) => {
-          setSyncNotice(notice);
-          setTimeout(() => setSyncNotice(null), 3500);
+        onSuccess={() => {
+          setTxRefreshToken((n) => n + 1);
         }}
       />
 

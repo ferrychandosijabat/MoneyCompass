@@ -18,6 +18,7 @@ import {
   postTransactionIdempotent,
   WalletBalance,
 } from "../lib/api";
+import { BottomSheet } from "./BottomSheet";
 import { CategoryPickerPage } from "./CategoryPickerPage";
 import { CategoryIcon } from "./CategoryVisuals";
 import { WalletPickerPage } from "./WalletPickerPage";
@@ -36,18 +37,126 @@ const QUICK_AMOUNTS = [
   { label: "100rb", value: 100000 },
 ] as const;
 
+function levenshteinSimilarity(a: string, b: string): number {
+  const s1 = a.toLowerCase();
+  const s2 = b.toLowerCase();
+  if (s1 === s2) return 1;
+  const n = s1.length;
+  const m = s2.length;
+  if (!n || !m) return 0;
+  const dp: number[] = Array.from({ length: m + 1 }, (_, j) => j);
+  for (let i = 1; i <= n; i++) {
+    let prev = dp[0];
+    dp[0] = i;
+    for (let j = 1; j <= m; j++) {
+      const tmp = dp[j];
+      dp[j] =
+        s1[i - 1] === s2[j - 1]
+          ? prev
+          : 1 + Math.min(prev, dp[j], dp[j - 1]);
+      prev = tmp;
+    }
+  }
+  return 1 - dp[m] / Math.max(n, m);
+}
+
+function escapeRegExp(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function matchAndStripLabel(
+  working: string,
+  candidates: { label: string; scoreBoost?: number }[]
+): { matchedLabel: string | null; remaining: string } {
+  const sorted = [...candidates].sort((a, b) => b.label.length - a.label.length);
+
+  // 1. Exact phrase/word match (case-insensitive, position-independent)
+  for (const cand of sorted) {
+    const esc = escapeRegExp(cand.label.trim());
+    if (!esc) continue;
+    const rx = new RegExp(`(?:^|\\s)${esc}(?=$|\\s)`, "i");
+    if (rx.test(working)) {
+      return {
+        matchedLabel: cand.label,
+        remaining: working.replace(rx, " ").replace(/\s+/g, " ").trim(),
+      };
+    }
+  }
+
+  // 2. Token-by-token check: exact word inside candidate OR fuzzy similarity >= 0.8
+  const tokens = working.split(/\s+/).filter(Boolean);
+  let bestIdx = -1;
+  let bestLabel: string | null = null;
+  let bestScore = 0;
+
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i].toLowerCase().replace(/^[^a-z0-9]+|[^a-z0-9]+$/gi, "");
+    if (tok.length < 3) continue;
+    for (const cand of sorted) {
+      const candWords = cand.label
+        .toLowerCase()
+        .split(/[\s/&_-]+/)
+        .filter((w) => w.length >= 2);
+      const exactWordHit = candWords.some((w) => w === tok);
+      const containsHit =
+        tok.length >= 4 &&
+        candWords.some((w) => w.includes(tok) || (w.length >= 4 && tok.includes(w)));
+      const sim = Math.max(
+        levenshteinSimilarity(tok, cand.label),
+        ...candWords.map((w) => levenshteinSimilarity(tok, w))
+      );
+      const score = exactWordHit ? 1.0 : containsHit ? 0.9 : sim;
+      if (score >= 0.8 && score > bestScore) {
+        bestScore = score;
+        bestIdx = i;
+        bestLabel = cand.label;
+      }
+    }
+  }
+
+  if (bestLabel !== null && bestIdx >= 0) {
+    const nextTokens = tokens.filter((_, idx) => idx !== bestIdx);
+    return {
+      matchedLabel: bestLabel,
+      remaining: nextTokens.join(" ").trim(),
+    };
+  }
+
+  return { matchedLabel: null, remaining: working };
+}
+
 export function parseQuickText(
   raw: string,
-  wallets: string[]
-): { memo: string; amount: number | null; wallet: string | null } {
+  wallets: string[],
+  categories: CategoryDetail[] = []
+): {
+  memo: string;
+  amount: number | null;
+  wallet: string | null;
+  category: string | null;
+  subcategory: string | null;
+  txType: "Expense" | "Income" | null;
+} {
   const text = (raw || "").trim();
-  if (!text) return { memo: "", amount: null, wallet: null };
+  if (!text) {
+    return {
+      memo: "",
+      amount: null,
+      wallet: null,
+      category: null,
+      subcategory: null,
+      txType: null,
+    };
+  }
 
   let working = text;
   let amount: number | null = null;
   let wallet: string | null = null;
+  let category: string | null = null;
+  let subcategory: string | null = null;
+  let txType: "Expense" | "Income" | null = null;
 
-  // Match patterns like "24rb", "24.5rb", "24k", "1.5jt", "25000"
+  // 1. Match patterns like "24rb", "25 ribu", "24.5rb", "24k", "1.5jt", "25000"
   const amtMatch = working.match(/(\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)?\b/i);
   if (amtMatch) {
     const num = parseFloat(amtMatch[1].replace(",", "."));
@@ -60,24 +169,63 @@ export function parseQuickText(
       amount = Math.round(num);
     }
     if (amount !== null) {
-      working = working.replace(amtMatch[0], " ");
+      working = working.replace(amtMatch[0], " ").replace(/\s+/g, " ").trim();
     }
   }
 
-  // Match known wallet name case-insensitively
-  const lowerWallets = [...wallets].sort((a, b) => b.length - a.length);
-  for (const w of lowerWallets) {
-    const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const rx = new RegExp(`\\b${esc}\\b`, "i");
-    if (rx.test(working)) {
-      wallet = w;
-      working = working.replace(rx, " ");
-      break;
+  // 2. Match known wallet anywhere in the sentence (exact or fuzzy token)
+  const walletRes = matchAndStripLabel(
+    working,
+    wallets.map((w) => ({ label: w }))
+  );
+  if (walletRes.matchedLabel) {
+    wallet = walletRes.matchedLabel;
+    working = walletRes.remaining;
+  }
+
+  // 3. Match subcategory first, then category anywhere in remaining words
+  const subCandidates: { label: string; parent: CategoryDetail }[] = [];
+  for (const c of categories) {
+    if (c.name === "Transfer") continue;
+    for (const s of c.subcategories || []) {
+      subCandidates.push({ label: s.name, parent: c });
+    }
+  }
+  if (subCandidates.length > 0 && working) {
+    const subRes = matchAndStripLabel(
+      working,
+      subCandidates.map((sc) => ({ label: sc.label }))
+    );
+    if (subRes.matchedLabel) {
+      const hit = subCandidates.find((sc) => sc.label === subRes.matchedLabel);
+      if (hit) {
+        category = hit.parent.name;
+        subcategory = hit.label;
+        txType = hit.parent.type === "INCOME" ? "Income" : "Expense";
+        working = subRes.remaining;
+      }
+    }
+  }
+
+  if (!category && categories.length > 0 && working) {
+    const catCandidates = categories.filter((c) => c.name !== "Transfer");
+    const catRes = matchAndStripLabel(
+      working,
+      catCandidates.map((c) => ({ label: c.name }))
+    );
+    if (catRes.matchedLabel) {
+      const hit = catCandidates.find((c) => c.name === catRes.matchedLabel);
+      if (hit) {
+        category = hit.name;
+        subcategory = "";
+        txType = hit.type === "INCOME" ? "Income" : "Expense";
+        working = catRes.remaining;
+      }
     }
   }
 
   const memo = working.replace(/\s+/g, " ").trim();
-  return { memo, amount, wallet };
+  return { memo, amount, wallet, category, subcategory, txType };
 }
 
 interface QuickEntrySheetProps {
@@ -178,12 +326,19 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const selectedCatObj = mergedCategories.find((c) => c.name === category);
 
   const handleApplyNatural = () => {
-    const parsed = parseQuickText(naturalText, wallets);
+    const parsed = parseQuickText(naturalText, wallets, mergedCategories);
     if (parsed.amount !== null) setAmount(String(parsed.amount));
     if (parsed.memo) setMemo(parsed.memo);
     if (parsed.wallet) {
       setSrcWallet(parsed.wallet);
       setLastWallet(parsed.wallet);
+    }
+    if (parsed.category) {
+      setCategory(parsed.category);
+      setSubcategory(parsed.subcategory || "");
+    }
+    if (parsed.txType && txType !== "Transfer") {
+      setTxType(parsed.txType);
     }
   };
 
@@ -359,74 +514,60 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   if (pickerView === "wallet-src" || pickerView === "wallet-dst") {
     const selectedName = pickerView === "wallet-src" ? srcWallet : dstWallet;
     return (
-      <div
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-        onClick={handleRequestClose}
+      <BottomSheet
+        open
+        onClose={handleRequestClose}
+        className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
       >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-slate-50 p-3 pb-6 shadow-2xl sm:rounded-2xl"
-        >
-          <WalletPickerPage
-            title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Select wallet"}
-            wallets={walletItems}
-            selectedWallet={selectedName}
-            onSelect={(name) => {
-              if (pickerView === "wallet-src") {
-                setSrcWallet(name);
-                setLastWallet(name);
-              } else {
-                setDstWallet(name);
-                setLastTransferTarget(name);
-              }
-              setPickerView(null);
-            }}
-            onBack={() => setPickerView(null)}
-          />
-        </div>
-      </div>
+        <WalletPickerPage
+          title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Select wallet"}
+          wallets={walletItems}
+          selectedWallet={selectedName}
+          onSelect={(name) => {
+            if (pickerView === "wallet-src") {
+              setSrcWallet(name);
+              setLastWallet(name);
+            } else {
+              setDstWallet(name);
+              setLastTransferTarget(name);
+            }
+            setPickerView(null);
+          }}
+          onBack={() => setPickerView(null)}
+        />
+      </BottomSheet>
     );
   }
 
   if (pickerView === "category") {
     return (
-      <div
-        className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-        onClick={handleRequestClose}
+      <BottomSheet
+        open
+        onClose={handleRequestClose}
+        className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
       >
-        <div
-          onClick={(e) => e.stopPropagation()}
-          className="max-h-[85vh] w-full max-w-md overflow-y-auto rounded-t-2xl border border-slate-200 bg-slate-50 p-3 pb-6 shadow-2xl sm:rounded-2xl"
-        >
-          <CategoryPickerPage
-            title="Select Category"
-            categories={mergedCategories}
-            selectedCategory={category}
-            selectedSubcategory={subcategory}
-            initialTab={txType === "Income" ? "INCOME" : "EXPENSE"}
-            allowSubcategories
-            onSelect={(catName, subName) => {
-              setCategory(catName);
-              setSubcategory(subName);
-              setPickerView(null);
-            }}
-            onBack={() => setPickerView(null)}
-          />
-        </div>
-      </div>
+        <CategoryPickerPage
+          title="Select Category"
+          categories={mergedCategories}
+          selectedCategory={category}
+          selectedSubcategory={subcategory}
+          initialTab={txType === "Income" ? "INCOME" : "EXPENSE"}
+          allowSubcategories
+          onSelect={(catName, subName) => {
+            setCategory(catName);
+            setSubcategory(subName);
+            setPickerView(null);
+          }}
+          onBack={() => setPickerView(null)}
+        />
+      </BottomSheet>
     );
   }
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
-      onClick={handleRequestClose}
-    >
-      <form
-        onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-3 rounded-t-2xl border border-slate-200 bg-white p-4 pb-6 shadow-2xl sm:rounded-2xl"
-      >
+    <>
+      <BottomSheet open onClose={handleRequestClose} className="px-4 pb-6 pt-1">
+        <form onSubmit={handleSubmit} className="space-y-3">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-teal-800">
             <Zap className="h-5 w-5" />
@@ -788,7 +929,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             <span>{busy ? "Menyimpan..." : "Simpan Cepat"}</span>
           </button>
         </div>
-      </form>
+        </form>
+      </BottomSheet>
 
       {previewLightboxOpen && receiptAttachment && (
         <div
@@ -818,6 +960,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           </div>
         </div>
       )}
-    </div>
+    </>
   );
 };

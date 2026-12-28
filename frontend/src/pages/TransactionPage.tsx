@@ -21,6 +21,7 @@ import {
   ReceiptAttachmentDraft,
 } from "../lib/receiptOcr";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   CATEGORY_ICON_TEMPLATES,
   CategoryIcon,
@@ -719,8 +720,6 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
               value={isTransfer ? `${tx.source_wallet} → ${tx.target_wallet}` : tx.wallet_raw}
             />
             <DetailRow label="Memo" value={tx.memo?.trim() || "-"} />
-            <DetailRow label="Mata Uang" value={tx.currency || "IDR"} />
-            {tx.source_file && <DetailRow label="Sumber Data" value={tx.source_file} />}
           </div>
 
           {(savedAttachment || (tx.has_receipt && attachmentLoading)) && (
@@ -786,45 +785,18 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           </button>
         </div>
 
-        {confirmDelete && (
-          <div
-            className="fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
-            onClick={() => !busy && setConfirmDelete(false)}
-          >
-            <div
-              role="alertdialog"
-              aria-modal="true"
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl"
-            >
-              <div>
-                <h3 className="text-base font-bold text-slate-900">Hapus transaksi?</h3>
-                <p className="mt-1 text-sm text-slate-600">
-                  {tx.memo?.trim() || tx.category} · {amtText}. Tindakan ini tidak dapat
-                  dibatalkan.
-                </p>
-              </div>
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => setConfirmDelete(false)}
-                  className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={handleDelete}
-                  className="rounded-lg bg-red-600 px-4 py-2 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
-                >
-                  {busy ? "Menghapus..." : "Ya, Hapus"}
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
+        <ConfirmDialog
+          open={confirmDelete}
+          title="Hapus transaksi?"
+          description={`${tx.memo?.trim() || tx.category} · ${amtText}. Tindakan ini tidak dapat dibatalkan.`}
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          busy={busy}
+          busyLabel="Menghapus..."
+          onConfirm={handleDelete}
+          onCancel={() => setConfirmDelete(false)}
+        />
 
         {lightboxUrl && (
           <div

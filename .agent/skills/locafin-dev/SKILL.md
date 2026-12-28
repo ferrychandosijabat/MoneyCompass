@@ -30,7 +30,8 @@ Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan reposito
 - **Parsers:** `app/parsers/{csv_handler,ocr_engine,pdf_parser,bca_statement_parser,seabank_statement_parser,bni_statement_parser,receipt_regex}.py`
 - **Database & Sync:** `app/database.py` (WAL, `busy_timeout=5000`, `user_version=4`, pre-migration `.db` backup, `accounts`, `goals`, `subcategories`, `app_settings`) & `app/cloud_sync.py` (Turso HRANA v2 `/v2/pipeline` dengan `_HYDRATING` guard + `_ensure_remote_turso_schema()` auto `ALTER TABLE`)
 - **Frontend PWA:** `frontend/src/` (React 18 + Vite 6 + Tailwind + Recharts + `lucide-react`)
-  - Branding & Icon: **`Money Compass`** dengan ikon kompas emas/teal dari `App Icon.png` (`/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/apple-touch-icon.png`, `theme_color: #11615F`).
+  - Branding & Icon: **`Money Compass`** dengan ikon kompas emas/teal dari `App Icon.png` (`/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/apple-touch-icon.png`, `theme_color: #0F766E` / splash `#0F172A`).
+  - **Prioritas Utama (Dark Mode & Mobile View):** Selalu prioritaskan tampilan **Dark Mode** dan **Mobile View** (Poco F4 / PWA). Gunakan komponen bersama untuk toast (`FeedbackHost`, **solid/tidak transparan**, bedakan hijau sukses & merah error), dialog konfirmasi hapus (`ConfirmDialog`), dan bottom sheet (`BottomSheet` dengan handle geser ke bawah `< 50%` untuk menutup).
   - Lock screen: hanya brand `Money Compass`, ikon, theme toggle, pesan singkat, input password/PIN, dan tombol `Masuk`.
   - Navigasi & Back HP: `navigateTab` di `App.tsx` menutup `txView`/overlay; `popstate` + event `mc-back` membuat tombol Back/gesture HP mundur ke halaman sebelumnya tanpa keluar aplikasi. Tombol `+` di bottom nav membuka pilihan **Tambah Cepat** (`QuickEntrySheet`) dan **Tambah Manual** (`TransactionPage`).
   - Shared Transaction UI: `DailyTransactionList.tsx` dipakai bersama di `Dashboard.tsx` & `CategoriesWallets.tsx`; klik transaksi di Dashboard, Calendar, Wallet, maupun Kategori selalu membuka `TransactionPage.tsx` (`detail`, `edit`, `duplicate`, `create` dengan 2 picker Tanggal & Waktu serta sub-halaman `Select wallet` / `Select Category` yang mendukung `+ Tambah` langsung).
@@ -74,4 +75,4 @@ Sebelum commit perubahan:
    git status -s
    ```
    Pastikan tidak ada `.env`, `.db`, `.csv`, `.pdf`, atau `data/` yang ikut ter-stage.
-4. **Deploy:** Commit di branch `main` lalu push (`git push`); Vercel otomatis build & deploy ke `https://money-compass.vercel.app`. Verifikasi `/api/auth/status` (`200`), `/api/health` (`200`, `last_error: null`), `/manifest.json` (`200`), dan `/assets/*.js` (`200`).
+4. **Deploy:** Commit di branch `main` lalu push (`git push`); Vercel otomatis build & deploy ke `https://money-compass-app.vercel.app`. Verifikasi `/api/auth/status` (`200`), `/api/health` (`200`, `last_error: null`), `/manifest.json` (`200`), dan `/assets/*.js` (`200`).

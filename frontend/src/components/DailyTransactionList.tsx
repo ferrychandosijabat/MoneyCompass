@@ -1,6 +1,7 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
 import { ArrowLeftRight, Paperclip, Trash2 } from "lucide-react";
 import { CategoryIcon } from "./CategoryVisuals";
+import { ConfirmDialog } from "./ConfirmDialog";
 import { CategoryStyle, formatIDR, TransactionRow } from "../lib/api";
 
 export function formatDayHeader(
@@ -42,6 +43,7 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
   onDeleteTransaction,
 }) => {
   const isSingleWallet = walletScope !== "Semua";
+  const [pendingDeleteTx, setPendingDeleteTx] = useState<TransactionRow | null>(null);
 
   const groupedByDay = useMemo(() => {
     const groups: { dayKey: string; items: TransactionRow[]; net: number }[] = [];
@@ -223,9 +225,7 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            if (window.confirm("Hapus transaksi ini?")) {
-                              onDeleteTransaction(t.id);
-                            }
+                            setPendingDeleteTx(t);
                           }}
                           title="Hapus transaksi"
                           aria-label="Hapus transaksi"
@@ -242,6 +242,27 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
           </section>
         );
       })}
+      <ConfirmDialog
+        open={pendingDeleteTx !== null}
+        title="Hapus transaksi?"
+        description={
+          pendingDeleteTx
+            ? `${pendingDeleteTx.memo?.trim() || pendingDeleteTx.category} · ${formatIDR(
+                Math.abs(pendingDeleteTx.amount)
+              )}. Tindakan ini tidak dapat dibatalkan.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteTx && onDeleteTransaction) {
+            onDeleteTransaction(pendingDeleteTx.id);
+          }
+          setPendingDeleteTx(null);
+        }}
+        onCancel={() => setPendingDeleteTx(null)}
+      />
     </div>
   );
 };
