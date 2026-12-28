@@ -424,9 +424,9 @@ function AppShell() {
           <div className="flex items-center gap-2.5">
             <button
               type="button"
-              onClick={() => navigateTab(preferences.startup_screen || "dashboard")}
-              title="Ke Dashboard Utama"
-              aria-label="Ke Dashboard Utama"
+              onClick={() => navigateTab("dashboard")}
+              title="Ke Menu Transaction"
+              aria-label="Ke Menu Transaction"
               className="flex items-center gap-2.5 rounded-lg text-left transition hover:opacity-85 active:scale-[0.99]"
             >
               <img

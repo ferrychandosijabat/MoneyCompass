@@ -62,8 +62,10 @@ export function resolveTransactionIconBg(
   const walletColor =
     walletStyles?.[tx.source_wallet]?.color ||
     walletStyles?.[tx.wallet_raw]?.color;
-  const isDefaultTeal = (c?: string) =>
-    !c || c.trim().toUpperCase() === "#0F766E";
+  const isDefaultTeal = (c?: string) => {
+    const up = (c || "").trim().toUpperCase();
+    return !up || up === "#0F766E" || up === "#0D9488";
+  };
 
   if (!isDefaultTeal(catColor)) {
     return catColor!;
