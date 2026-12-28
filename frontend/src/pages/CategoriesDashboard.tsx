@@ -173,14 +173,14 @@ export const CategoriesDashboard: React.FC<{
     }
   }, [editorMode, cName, cKeywords, cColor, cIcon]);
 
-  const closeEditorWithConfirm = () => {
+  const closeEditorWithConfirm = async () => {
     const isCreateDirty =
       editorMode === "create" &&
       (Boolean(cName.trim()) ||
         Boolean(cKeywords.trim()) ||
         cColor !== "#0F766E" ||
         cIcon !== "tag");
-    if (!confirmIfDirty(editorDirty || isCreateDirty)) return;
+    if (!(await confirmIfDirty(editorDirty || isCreateDirty))) return;
     if (editorMode === "create") {
       try {
         localStorage.removeItem(CAT_CREATE_DRAFT_KEY);

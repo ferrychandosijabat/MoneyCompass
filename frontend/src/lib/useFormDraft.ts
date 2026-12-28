@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { requestConfirm } from "./feedback";
 
 export const LAST_WALLET_KEY = "mc_last_wallet";
 export const LAST_DST_WALLET_KEY = "mc_last_dst_wallet";
@@ -41,13 +42,19 @@ export function setLastTransferTarget(wallet: string): void {
   }
 }
 
-export function confirmIfDirty(
+export async function confirmIfDirty(
   isDirty: boolean,
   message = "Ada perubahan input yang belum disimpan. Yakin ingin membatalkan?"
-): boolean {
+): Promise<boolean> {
   if (!isDirty) return true;
   if (typeof window === "undefined") return true;
-  return window.confirm(message);
+  return requestConfirm({
+    title: "Batalkan Perubahan?",
+    description: message,
+    confirmLabel: "Ya, Batalkan",
+    cancelLabel: "Lanjut Edit",
+    danger: true,
+  });
 }
 
 export function useFormDraft<T extends Record<string, any>>(
@@ -131,11 +138,11 @@ export function useFormDraft<T extends Record<string, any>>(
     setDraft(resetVal);
   };
 
-  const confirmAndDiscard = (
+  const confirmAndDiscard = async (
     onDiscarded?: () => void,
     message = "Ada draf input yang belum disimpan. Yakin ingin membatalkan dan menghapus draf?"
-  ): boolean => {
-    if (!confirmIfDirty(isDirty, message)) return false;
+  ): Promise<boolean> => {
+    if (!(await confirmIfDirty(isDirty, message))) return false;
     clearDraft();
     onDiscarded?.();
     return true;

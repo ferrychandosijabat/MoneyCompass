@@ -168,11 +168,11 @@ export const CategoriesWallets: React.FC<{
     }
   }, [editorMode, wName, wInitBal, wColor, wIcon]);
 
-  const closeEditorWithConfirm = () => {
+  const closeEditorWithConfirm = async () => {
     const isCreateDirty =
       editorMode === "create" &&
       (Boolean(wName.trim()) || wInitBal !== "0" || wColor !== "#0F766E" || wIcon !== "wallet");
-    if (!confirmIfDirty(editorDirty || isCreateDirty)) return;
+    if (!(await confirmIfDirty(editorDirty || isCreateDirty))) return;
     if (editorMode === "create") {
       try {
         localStorage.removeItem(WALLET_CREATE_DRAFT_KEY);

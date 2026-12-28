@@ -1,7 +1,10 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, Info, Loader2, X } from "lucide-react";
+import { ConfirmDialog } from "./ConfirmDialog";
 import {
+  ConfirmRequestOptions,
   FeedbackKind,
+  subscribeConfirmRequest,
   subscribeFeedbackToast,
   subscribeGlobalLoading,
 } from "../lib/feedback";
@@ -18,11 +21,17 @@ export const FeedbackHost: React.FC = () => {
     kind: FeedbackKind;
     message: string;
   } | null>(null);
+  const [confirmReq, setConfirmReq] = useState<
+    (ConfirmRequestOptions & { resolve: (ok: boolean) => void }) | null
+  >(null);
   const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     const unsubLoad = subscribeGlobalLoading((state) => {
       setLoading(state);
+    });
+    const unsubConfirm = subscribeConfirmRequest((req) => {
+      setConfirmReq(req);
     });
     const unsubToast = subscribeFeedbackToast(({ kind, message }) => {
       if (timerRef.current) {
@@ -39,6 +48,7 @@ export const FeedbackHost: React.FC = () => {
     });
     return () => {
       unsubLoad();
+      unsubConfirm();
       unsubToast();
       if (timerRef.current) window.clearTimeout(timerRef.current);
     };
@@ -127,6 +137,27 @@ export const FeedbackHost: React.FC = () => {
             </button>
           </div>
         </div>
+      )}
+
+      {confirmReq && (
+        <ConfirmDialog
+          open
+          title={confirmReq.title || "Konfirmasi"}
+          description={confirmReq.description}
+          confirmLabel={confirmReq.confirmLabel || "Ya, Lanjutkan"}
+          cancelLabel={confirmReq.cancelLabel || "Batal"}
+          danger={confirmReq.danger ?? true}
+          onConfirm={() => {
+            const res = confirmReq.resolve;
+            setConfirmReq(null);
+            res(true);
+          }}
+          onCancel={() => {
+            const res = confirmReq.resolve;
+            setConfirmReq(null);
+            res(false);
+          }}
+        />
       )}
     </>
   );

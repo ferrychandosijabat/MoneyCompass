@@ -426,9 +426,9 @@ export const StagingImport: React.FC = () => {
               </button>
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
                   if (
-                    confirmIfDirty(
+                    await confirmIfDirty(
                       rows.length > 0,
                       `Ada ${rows.length} baris draf di Staging Review. Yakin ingin mengosongkan semua?`
                     )

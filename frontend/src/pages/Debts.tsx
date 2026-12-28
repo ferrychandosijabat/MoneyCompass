@@ -413,8 +413,8 @@ export const Debts: React.FC = () => {
             </button>
             <button
               type="button"
-              onClick={() => {
-                if (confirmIfDirty(payDirty)) {
+              onClick={async () => {
+                if (await confirmIfDirty(payDirty)) {
                   setPayingDebt(null);
                   setPayDirty(false);
                 }

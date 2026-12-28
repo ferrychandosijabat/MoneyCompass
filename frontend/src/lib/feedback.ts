@@ -5,8 +5,21 @@ export interface FeedbackToastEvent {
   message: string;
 }
 
+export interface ConfirmRequestOptions {
+  title?: string;
+  description: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+}
+
+interface ConfirmRequestDetail extends ConfirmRequestOptions {
+  resolve: (confirmed: boolean) => void;
+}
+
 const TOAST_EVENT = "mc-feedback-toast";
 const LOADING_EVENT = "mc-feedback-loading";
+const CONFIRM_EVENT = "mc-feedback-confirm";
 
 let activeLoadingCount = 0;
 let activeLoadingLabel = "Menyimpan data...";
@@ -65,4 +78,26 @@ export function subscribeGlobalLoading(
   };
   window.addEventListener(LOADING_EVENT, onEvent);
   return () => window.removeEventListener(LOADING_EVENT, onEvent);
+}
+
+export function requestConfirm(options: ConfirmRequestOptions): Promise<boolean> {
+  if (typeof window === "undefined") return Promise.resolve(true);
+  return new Promise((resolve) => {
+    window.dispatchEvent(
+      new CustomEvent<ConfirmRequestDetail>(CONFIRM_EVENT, {
+        detail: { ...options, resolve },
+      })
+    );
+  });
+}
+
+export function subscribeConfirmRequest(
+  handler: (req: ConfirmRequestDetail) => void
+): () => void {
+  const onEvent = (e: Event) => {
+    const ce = e as CustomEvent<ConfirmRequestDetail>;
+    if (ce.detail) handler(ce.detail);
+  };
+  window.addEventListener(CONFIRM_EVENT, onEvent);
+  return () => window.removeEventListener(CONFIRM_EVENT, onEvent);
 }
