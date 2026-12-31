@@ -3,10 +3,14 @@ import {
   ArrowDown,
   ArrowUp,
   BellRing,
+  Check,
+  ChevronDown,
+  ChevronUp,
   Download,
   HandCoins,
   KeyRound,
   LogOut,
+  Pencil,
   PieChart,
   Plus,
   Sparkles,
@@ -16,6 +20,7 @@ import {
   UploadCloud,
   Users,
   Wallet,
+  X,
 } from "lucide-react";
 import {
   AccountItem,
@@ -68,9 +73,38 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
 }) => {
   const { isDark, toggleTheme, accent, setAccent } = useTheme();
   const [newAccName, setNewAccName] = useState("");
+  const [editingAccId, setEditingAccId] = useState<number | null>(null);
+  const [editingAccName, setEditingAccName] = useState("");
+  const [openSections, setOpenSections] = useState({
+    management: true,
+    account: true,
+    balance: true,
+    config: true,
+  });
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pendingDeleteAcc, setPendingDeleteAcc] = useState<AccountItem | null>(null);
+
+  const toggleSection = (key: keyof typeof openSections) => {
+    setOpenSections((prev) => ({ ...prev, [key]: !prev[key] }));
+  };
+
+  const handleRenameAccount = async (accId: number) => {
+    const clean = editingAccName.trim();
+    if (!clean) return;
+    setErr(null);
+    try {
+      const next = await updateAccountApi(accId, { name: clean });
+      onAccountsChange(next);
+      setEditingAccId(null);
+      setEditingAccName("");
+      notifyFeedback("success", "Nama akun diperbarui.");
+    } catch (e) {
+      const eMsg = e instanceof Error ? e.message : "Gagal mengubah nama akun.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
+    }
+  };
 
   const patchPref = async (patch: Partial<Preferences>) => {
     setErr(null);
@@ -127,9 +161,22 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
       )}
 
       {/* Management Shortcuts */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">Management</h2>
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("management")}
+          aria-expanded={openSections.management}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <h2 className="text-sm font-bold text-slate-900">Management</h2>
+          {openSections.management ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
+        {openSections.management && (
+        <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-5">
           {MANAGEMENT_ITEMS.map(({ id, label, icon: Icon }) => (
             <button
               key={id}
@@ -142,20 +189,35 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
             </button>
           ))}
         </div>
+        )}
       </section>
 
       {/* Multi-Account Management */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="flex items-center gap-2">
-          <Users className="h-4 w-4 text-teal-700" />
-          <h2 className="text-sm font-bold text-slate-900">Account</h2>
-        </div>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("account")}
+          aria-expanded={openSections.account}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-teal-700" />
+            <h2 className="text-sm font-bold text-slate-900">Account</h2>
+          </div>
+          {openSections.account ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
 
+        {openSections.account && (
+        <div className="mt-3 space-y-3">
         <form onSubmit={handleAddAccount} className="flex gap-2">
           <input
             value={newAccName}
             onChange={(e) => setNewAccName(e.target.value)}
-            placeholder="Tambah akun baru (misal: Bisnis, Keluarga)"
+            placeholder="Nama akun baru"
             className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
           />
           <button
@@ -169,7 +231,41 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
 
         <div className="divide-y divide-slate-100">
           {accounts.map((acc, idx) => (
-            <div key={acc.id} className="flex items-center justify-between gap-2 py-2 text-xs">
+            <div key={acc.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs">
+              {editingAccId === acc.id ? (
+                <div className="flex flex-1 items-center gap-1.5">
+                  <input
+                    autoFocus
+                    value={editingAccName}
+                    onChange={(e) => setEditingAccName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        handleRenameAccount(acc.id);
+                      } else if (e.key === "Escape") {
+                        setEditingAccId(null);
+                      }
+                    }}
+                    className="min-w-0 flex-1 rounded-lg border border-teal-500 px-2.5 py-1 text-xs"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => handleRenameAccount(acc.id)}
+                    aria-label="Simpan nama akun"
+                    className="rounded border border-teal-600 bg-teal-700 p-1 text-white"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setEditingAccId(null)}
+                    aria-label="Batal ubah nama"
+                    className="rounded border border-slate-300 p-1 text-slate-600"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ) : (
               <div className="flex items-center gap-2">
                 <span className="font-bold text-slate-900">{acc.name}</span>
                 {acc.is_default && (
@@ -178,6 +274,8 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                   </span>
                 )}
               </div>
+              )}
+              {editingAccId !== acc.id && (
               <div className="flex items-center gap-1">
                 {!acc.is_default && (
                   <button
@@ -191,6 +289,18 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                     Jadikan Default
                   </button>
                 )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingAccId(acc.id);
+                    setEditingAccName(acc.name);
+                  }}
+                  aria-label="Ubah nama akun"
+                  title="Ubah nama akun"
+                  className="rounded border border-slate-200 p-1 text-slate-600 hover:text-teal-700"
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
                 <button
                   type="button"
                   onClick={() => handleMoveAccount(idx, -1)}
@@ -217,22 +327,34 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                   </button>
                 )}
               </div>
+              )}
             </div>
           ))}
         </div>
+        </div>
+        )}
       </section>
 
       {/* Balance Rules */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">Aturan Saldo</h2>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("balance")}
+          aria-expanded={openSections.balance}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <h2 className="text-sm font-bold text-slate-900">Aturan Saldo</h2>
+          {openSections.balance ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
 
+        {openSections.balance && (
+        <div className="mt-3 space-y-2.5">
         <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <div>
-            <div className="text-xs font-bold text-slate-900">Carry over</div>
-            <div className="text-[11px] text-slate-600">
-              Bawa sisa saldo periode lalu ke hari pertama periode berikutnya.
-            </div>
-          </div>
+          <div className="text-xs font-bold text-slate-900">Carry over</div>
           <input
             type="checkbox"
             checked={preferences.carry_over}
@@ -242,12 +364,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         </label>
 
         <label className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3">
-          <div>
-            <div className="text-xs font-bold text-slate-900">Ignore future balance</div>
-            <div className="text-[11px] text-slate-600">
-              Kecualikan transaksi bertanggal masa depan dari perhitungan saldo dompet.
-            </div>
-          </div>
+          <div className="text-xs font-bold text-slate-900">Ignore future balance</div>
           <input
             type="checkbox"
             checked={preferences.ignore_future_balance}
@@ -255,12 +372,28 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
             className="h-4 w-4 rounded border-slate-300 text-teal-700"
           />
         </label>
+        </div>
+        )}
       </section>
 
       {/* Configuration */}
-      <section className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <h2 className="text-sm font-bold text-slate-900">Configuration</h2>
+      <section className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("config")}
+          aria-expanded={openSections.config}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <h2 className="text-sm font-bold text-slate-900">Configuration</h2>
+          {openSections.config ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
 
+        {openSections.config && (
+        <div className="mt-3 space-y-3">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <div>
             <label className="text-xs font-semibold text-slate-700">First day of week</label>
@@ -457,17 +590,17 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
             Theme: {isDark ? "Dark" : "Light"}
           </button>
         </div>
+        </div>
+        )}
       </section>
 
       {authRequired && onLogout && (
         <section className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div>
             <h2 className="text-sm font-bold text-slate-900">Sesi Pengguna</h2>
-            <p className="text-xs text-slate-500">
-              {currentUsername
-                ? `Masuk sebagai ${currentUsername}`
-                : "Kunci aplikasi atau ganti pengguna."}
-            </p>
+            {currentUsername && (
+              <p className="text-xs text-slate-500">{currentUsername}</p>
+            )}
           </div>
           <button
             type="button"

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarClock, Plus } from "lucide-react";
+import { CalendarClock, Loader2, Plus } from "lucide-react";
 import { MonthHeaderBar } from "../components/MonthHeaderBar";
 import {
   apiFetch,
@@ -120,7 +120,13 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
         onOpenPending={onOpenPending}
       />
 
-      <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+      <div className={`rounded-xl border border-slate-200 bg-white p-3 shadow-sm transition-opacity ${loading && overview ? "opacity-60" : ""}`}>
+        {loading && overview && (
+          <div className="mb-2 flex items-center justify-center gap-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
+            <span>Memuat kalender...</span>
+          </div>
+        )}
         <div className="mb-1.5 grid grid-cols-7 text-center text-[10px] font-bold uppercase tracking-wide text-slate-500">
           {dayHeaders.map((h) => (
             <div key={h} className="py-1">

@@ -7,6 +7,7 @@ import {
   ChevronDown,
   Download,
   Eye,
+  EyeOff,
   HandCoins,
   LayoutDashboard,
   Moon,
@@ -301,6 +302,8 @@ function AppShell() {
   const [regMode, setRegMode] = useState<"pin" | "password">("pin");
   const [regSecret, setRegSecret] = useState("");
   const [regInviteCode, setRegInviteCode] = useState("");
+  const [showLoginSecret, setShowLoginSecret] = useState(false);
+  const [showRegSecret, setShowRegSecret] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -566,27 +569,38 @@ function AppShell() {
                   required
                 />
               )}
-              <input
-                type="password"
-                inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
-                value={pin}
-                onChange={(e) =>
-                  setPin(
-                    !authState.multi_user && authState.auth_mode === "pin"
-                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
-                      : e.target.value
-                  )
-                }
-                placeholder={
-                  authState.multi_user
-                    ? "PIN / Password"
-                    : authState.auth_mode === "pin"
-                    ? "PIN"
-                    : "Password"
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-                required
-              />
+              <div className="relative">
+                <input
+                  type={showLoginSecret ? "text" : "password"}
+                  inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
+                  value={pin}
+                  onChange={(e) =>
+                    setPin(
+                      !authState.multi_user && authState.auth_mode === "pin"
+                        ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={
+                    authState.multi_user
+                      ? "PIN / Password"
+                      : authState.auth_mode === "pin"
+                      ? "PIN"
+                      : "Password"
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 pr-10 text-sm"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowLoginSecret((v) => !v)}
+                  aria-label={showLoginSecret ? "Sembunyikan sandi" : "Tampilkan sandi"}
+                  title={showLoginSecret ? "Sembunyikan" : "Tampilkan"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-800"
+                >
+                  {showLoginSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               <button
                 type="submit"
                 disabled={authBusy}
@@ -644,23 +658,34 @@ function AppShell() {
                   Password
                 </button>
               </div>
-              <input
-                type="password"
-                inputMode={regMode === "pin" ? "numeric" : "text"}
-                value={regSecret}
-                onChange={(e) =>
-                  setRegSecret(
-                    regMode === "pin"
-                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
-                      : e.target.value
-                  )
-                }
-                placeholder={
-                  regMode === "pin" ? "Buat PIN (4-12 digit)" : "Buat Password (min. 4 karakter)"
-                }
-                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                required
-              />
+              <div className="relative">
+                <input
+                  type={showRegSecret ? "text" : "password"}
+                  inputMode={regMode === "pin" ? "numeric" : "text"}
+                  value={regSecret}
+                  onChange={(e) =>
+                    setRegSecret(
+                      regMode === "pin"
+                        ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                        : e.target.value
+                    )
+                  }
+                  placeholder={
+                    regMode === "pin" ? "Buat PIN (4-12 digit)" : "Buat Password (min. 4 karakter)"
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 pr-10 text-sm"
+                  required
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowRegSecret((v) => !v)}
+                  aria-label={showRegSecret ? "Sembunyikan sandi" : "Tampilkan sandi"}
+                  title={showRegSecret ? "Sembunyikan" : "Tampilkan"}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-500 hover:text-slate-800"
+                >
+                  {showRegSecret ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                </button>
+              </div>
               {authState.invite_code_required && (
                 <input
                   type="text"
@@ -856,7 +881,7 @@ function AppShell() {
               type="button"
               onClick={() => setQuickOpen(true)}
               title="Tambah Cepat"
-              className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-transparent bg-slate-900 px-2.5 text-xs font-semibold leading-none text-white transition-colors hover:bg-slate-800"
+              className="inline-flex h-8 items-center gap-1 whitespace-nowrap rounded-lg border border-transparent bg-amber-600 px-2.5 text-xs font-semibold leading-none text-white transition-colors hover:bg-amber-700"
             >
               <Zap className="h-3.5 w-3.5 shrink-0" />
               <span>Cepat</span>
@@ -1071,7 +1096,7 @@ function AppShell() {
                 setQuickDefaultDate(undefined);
                 setQuickOpen(true);
               }}
-              className="flex w-full items-center gap-3 rounded-xl bg-slate-900 px-4 py-3 text-left text-white transition active:scale-[0.99]"
+              className="flex w-full items-center gap-3 rounded-xl bg-amber-600 px-4 py-3 text-left text-white transition hover:bg-amber-700 active:scale-[0.99]"
             >
               <Zap className="h-5 w-5 shrink-0 text-amber-400" />
               <div>

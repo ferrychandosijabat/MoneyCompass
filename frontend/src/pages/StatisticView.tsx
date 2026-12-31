@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
-import { Sparkles } from "lucide-react";
+import { Loader2, Sparkles } from "lucide-react";
 import { MonthHeaderBar } from "../components/MonthHeaderBar";
 import {
   apiFetch,
@@ -68,7 +68,13 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
       />
 
       {/* Opening / Ending Balance */}
-      <div className="grid grid-cols-2 gap-3">
+      {loading && overview && (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
+          <span>Memuat data periode...</span>
+        </div>
+      )}
+      <div className={`grid grid-cols-2 gap-3 transition-opacity ${loading && overview ? "opacity-60" : ""}`}>
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500">
             Opening balance

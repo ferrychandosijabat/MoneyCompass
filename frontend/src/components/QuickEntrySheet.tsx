@@ -604,7 +604,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           <button
             type="button"
             onClick={handleApplyNatural}
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
           >
             <Sparkles className="h-3.5 w-3.5" />
             Parse

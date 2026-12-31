@@ -234,7 +234,7 @@ export const PeriodFilterBar: React.FC<PeriodFilterBarProps> = ({
           )}
 
           <div className="min-w-0 flex-1 text-center">
-            <div className="truncate text-sm font-bold text-slate-900 sm:text-base">
+            <div className="whitespace-normal break-words text-sm font-bold leading-snug text-slate-900 sm:text-base">
               {periodWindow.label}
             </div>
             {periodWindow.canStep && !periodWindow.isCurrent && (

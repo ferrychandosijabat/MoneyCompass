@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   BellRing,
   ChevronRight,
+  Loader2,
 } from "lucide-react";
 import { DailyTransactionList } from "../components/DailyTransactionList";
 import {
@@ -185,9 +186,16 @@ export const Dashboard: React.FC<Props> = ({
       {/* Top Period Stepper & Single Period Mode Button */}
       <PeriodFilterBar period={period} />
 
+      {loading && data && (
+        <div className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 shadow-sm">
+          <Loader2 className="h-3.5 w-3.5 animate-spin text-teal-700" />
+          <span>Memuat data periode...</span>
+        </div>
+      )}
+
       {/* Streamlined Overview Card (Reference Layout) */}
       {data && (
-        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className={`rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition-opacity ${loading ? "opacity-60" : ""}`}>
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-base font-bold text-slate-900">Overview</h2>
