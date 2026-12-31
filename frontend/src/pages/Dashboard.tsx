@@ -182,26 +182,6 @@ export const Dashboard: React.FC<Props> = ({
         </div>
       )}
 
-      {/* Onboarding banner if empty */}
-      {data && data.total_transactions_db === 0 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50/70 p-4">
-          <div>
-            <h2 className="text-sm font-bold text-slate-900">
-              Belum ada transaksi
-            </h2>
-            <p className="text-xs text-slate-600">
-              Impor CSV, PDF mutasi, atau foto struk untuk mulai.
-            </p>
-          </div>
-          <button
-            onClick={() => onNavigate("import")}
-            className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
-          >
-            Impor Data
-          </button>
-        </div>
-      )}
-
       {/* Top Period Stepper & Single Period Mode Button */}
       <PeriodFilterBar period={period} />
 

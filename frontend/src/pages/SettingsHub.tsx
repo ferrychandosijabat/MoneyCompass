@@ -6,6 +6,7 @@ import {
   Download,
   HandCoins,
   KeyRound,
+  LogOut,
   PieChart,
   Plus,
   Sparkles,
@@ -37,6 +38,9 @@ interface SettingsHubProps {
   preferences: Preferences;
   onPreferencesChange: (next: Preferences) => void;
   onNavigate: (tab: string) => void;
+  authRequired?: boolean;
+  currentUsername?: string;
+  onLogout?: () => void;
 }
 
 const MANAGEMENT_ITEMS = [
@@ -58,6 +62,9 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   preferences,
   onPreferencesChange,
   onNavigate,
+  authRequired = false,
+  currentUsername,
+  onLogout,
 }) => {
   const { isDark, toggleTheme, accent, setAccent } = useTheme();
   const [newAccName, setNewAccName] = useState("");
@@ -451,6 +458,27 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
           </button>
         </div>
       </section>
+
+      {authRequired && onLogout && (
+        <section className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">Sesi Pengguna</h2>
+            <p className="text-xs text-slate-500">
+              {currentUsername
+                ? `Masuk sebagai ${currentUsername}`
+                : "Kunci aplikasi atau ganti pengguna."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-red-300 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+          >
+            <LogOut className="h-3.5 w-3.5" />
+            <span>Keluar</span>
+          </button>
+        </section>
+      )}
 
       <ConfirmDialog
         open={pendingDeleteAcc !== null}

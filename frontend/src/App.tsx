@@ -9,7 +9,6 @@ import {
   Eye,
   HandCoins,
   LayoutDashboard,
-  LogOut,
   Moon,
   PieChart,
   Plus,
@@ -644,28 +643,28 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900">
+    <div className="min-h-screen overflow-x-clip bg-slate-50 text-slate-900">
       <header className="sticky top-0 z-20 border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex items-center gap-2.5">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-2.5">
             <button
               type="button"
               onClick={() => navigateTab("dashboard")}
               title="Ke Menu Transaction"
               aria-label="Ke Menu Transaction"
-              className="flex items-center gap-2.5 rounded-lg text-left transition hover:opacity-85 active:scale-[0.99]"
+              className="flex min-w-0 items-center gap-2 rounded-lg text-left transition hover:opacity-85 active:scale-[0.99] sm:gap-2.5"
             >
               <img
                 src="/icons/icon-192.png"
                 alt="Money Compass"
-                className="h-9 w-9 shrink-0 rounded-lg object-cover"
+                className="h-8 w-8 shrink-0 rounded-lg object-cover sm:h-9 sm:w-9"
               />
-              <h1 className="text-base font-bold leading-tight text-slate-900">
+              <h1 className="truncate text-sm font-bold leading-tight text-slate-900 sm:text-base">
                 Money Compass
               </h1>
             </button>
-            <div>
-              <div className="flex items-center gap-2">
+            <div className="shrink-0">
+              <div className="flex items-center gap-1.5 sm:gap-2">
                 {accounts.length > 0 && (
                   <div ref={accMenuRef} className="relative">
                     <button
@@ -676,16 +675,16 @@ function AppShell() {
                         setAccMenuOpen((v) => !v);
                         setAddingAccount(false);
                       }}
-                      className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100"
+                      className="inline-flex items-center gap-1 rounded-full border border-slate-300 bg-slate-50 px-2 py-1 text-xs font-semibold text-slate-800 hover:bg-slate-100 sm:px-2.5"
                     >
-                      <span className="max-w-[7.5rem] truncate">
+                      <span className="max-w-[5.25rem] truncate sm:max-w-[7.5rem]">
                         {accounts.find((a) => a.id === activeAccountId)?.name || accounts[0].name}
                       </span>
                       <ChevronDown className="h-3.5 w-3.5 shrink-0 text-slate-500" />
                     </button>
 
                     {accMenuOpen && (
-                      <div className="absolute left-0 top-full z-40 mt-1.5 w-56 rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg">
+                      <div className="absolute right-0 top-full z-40 mt-1.5 w-56 max-w-[calc(100vw-1.5rem)] rounded-xl border border-slate-200 bg-white p-1.5 shadow-lg md:left-0 md:right-auto">
                         <div className="max-h-52 space-y-0.5 overflow-y-auto">
                           {accounts.map((a) => {
                             const isActive = a.id === activeAccountId;
@@ -847,19 +846,10 @@ function AppShell() {
                 </>
               )}
             </button>
-            {authRequired && (
-              <button
-                onClick={handleLogout}
-                title="Kunci / Keluar"
-                className="inline-flex h-8 items-center gap-1 rounded-lg border border-slate-300 px-2.5 text-xs font-semibold leading-none text-slate-700 transition-colors hover:bg-slate-100"
-              >
-                <LogOut className="h-3.5 w-3.5 shrink-0" />
-              </button>
-            )}
           </div>
 
-          {/* Mobile Header Controls (Settings + Theme + Lock) */}
-          <div className="flex items-center gap-1.5 md:hidden">
+          {/* Mobile Header Controls (Settings + Theme) */}
+          <div className="flex shrink-0 items-center gap-1.5 md:hidden">
             <button
               type="button"
               onClick={() => navigateTab("settings")}
@@ -886,16 +876,6 @@ function AppShell() {
                 <Moon className="h-4 w-4" />
               )}
             </button>
-            {authRequired && (
-              <button
-                onClick={handleLogout}
-                title="Keluar"
-                aria-label="Keluar"
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-slate-50 text-slate-700"
-              >
-                <LogOut className="h-4 w-4" />
-              </button>
-            )}
           </div>
         </div>
       </header>
@@ -986,6 +966,9 @@ function AppShell() {
             preferences={preferences}
             onPreferencesChange={setPreferences}
             onNavigate={setTab}
+            authRequired={authRequired}
+            currentUsername={authState.current_user?.display_name || authState.current_user?.username}
+            onLogout={handleLogout}
           />
         )}
         {tab === "account" && (
