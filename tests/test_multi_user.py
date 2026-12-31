@@ -137,3 +137,52 @@ def test_multi_user_strict_data_isolation_and_admin_management(
         r_del = admin_client2.delete(f"/api/auth/users/{u2_id}")
         assert r_del.status_code == 200
         assert len(admin_client2.get("/api/transactions").json()["items"]) == 1
+
+
+def test_public_self_registration_creates_empty_isolated_workspace(tmp_path, monkeypatch) -> None:
+    db_path = tmp_path / "register_test.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+
+    init_db(db_path)
+
+    # Registration is blocked until admin sets their own PIN/Password
+    with TestClient(app) as anon:
+        r_blocked = anon.post(
+            "/api/auth/register",
+            json={"username": "sari", "display_name": "Sari", "mode": "pin", "secret": "4321"},
+        )
+        assert r_blocked.status_code == 400
+
+    # Admin enables PIN
+    with TestClient(app) as admin_client:
+        assert admin_client.post("/api/auth/setup", json={"mode": "pin", "secret": "1234"}).status_code == 200
+        assert (
+            admin_client.post(
+                "/api/transactions",
+                json={
+                    "timestamp": "2026-12-31 09:00:00",
+                    "type": "Expense",
+                    "category": "Makan",
+                    "amount": 30000,
+                    "memo": "Data Admin",
+                    "wallet_raw": "Cash",
+                },
+            ).status_code
+            == 200
+        )
+
+    # New user self-registers -> automatically gets HttpOnly cookie & empty workspace
+    with TestClient(app) as sari_client:
+        r_reg = sari_client.post(
+            "/api/auth/register",
+            json={"username": "sari", "display_name": "Sari", "mode": "pin", "secret": "4321"},
+        )
+        assert r_reg.status_code == 200
+        body = r_reg.json()
+        assert body["authenticated"] is True
+        assert body["current_user"]["username"] == "sari"
+        assert body["current_user"]["role"] == "user"
+        assert sari_client.get("/api/transactions").json()["items"] == []
+        assert sari_client.get("/api/auth/users").status_code == 403

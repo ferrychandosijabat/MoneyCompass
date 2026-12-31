@@ -42,6 +42,7 @@ PUBLIC_API_PATHS = {
     "/api/health",
     "/api/auth/status",
     "/api/auth/login",
+    "/api/auth/register",
     "/api/auth/logout",
 }
 
@@ -51,6 +52,13 @@ router = APIRouter(prefix="/api/auth", tags=["auth"])
 class LoginRequest(BaseModel):
     token: str = ""
     username: str = ""
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    display_name: str = ""
+    mode: str = "pin"  # "pin" or "password"
+    secret: str
 
 
 class SetupLockRequest(BaseModel):
@@ -383,6 +391,52 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
             if cur_user is not None
             else None
         ),
+    }
+
+
+@router.post("/register")
+def auth_register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
+    """Allow a new user to self-register into their own isolated empty workspace."""
+    admin_state = _get_auth_state(1)
+    if admin_state["source"] == "none":
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=400,
+            content={
+                "detail": "Pemilik aplikasi harus mengaktifkan PIN / Password akun utama terlebih dahulu sebelum pengguna baru dapat mendaftar."
+            },
+        )
+    mode = (payload.mode or "pin").strip().lower()
+    secret = (payload.secret or "").strip()
+    err = _validate_secret_format(mode, secret)
+    if err:
+        return JSONResponse(status_code=400, content={"detail": err})  # type: ignore[return-value]
+
+    hashed = _hash_secret(secret)
+    try:
+        user = create_user(
+            username=payload.username,
+            display_name=payload.display_name,
+            secret_hash=hashed,
+            auth_mode=mode,
+            role="user",
+        )
+    except ValueError as exc:
+        return JSONResponse(status_code=400, content={"detail": str(exc)})  # type: ignore[return-value]
+
+    new_uid = int(user["id"])
+    _set_session_cookie(response, hashed, user_id=new_uid)
+    return {
+        "auth_required": True,
+        "authenticated": True,
+        "auth_mode": mode,
+        "source": "account",
+        "multi_user": _is_multi_user_mode(),
+        "current_user": {
+            "id": new_uid,
+            "username": str(user["username"]),
+            "display_name": str(user["display_name"]),
+            "role": str(user["role"]),
+        },
     }
 
 

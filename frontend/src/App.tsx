@@ -269,8 +269,14 @@ function AppShell() {
   });
   const authRequired = authState.auth_required;
   const authenticated = authState.authenticated;
+  const [authTab, setAuthTab] = useState<"login" | "register">("login");
   const [loginUsername, setLoginUsername] = useState("");
   const [pin, setPin] = useState("");
+  const [regUsername, setRegUsername] = useState("");
+  const [regDisplayName, setRegDisplayName] = useState("");
+  const [regMode, setRegMode] = useState<"pin" | "password">("pin");
+  const [regSecret, setRegSecret] = useState("");
+  const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
     typeof navigator !== "undefined" ? navigator.onLine : true
@@ -390,6 +396,7 @@ function AppShell() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setAuthErr(null);
+    setAuthBusy(true);
     try {
       // Exchange username + PIN/token for HttpOnly session cookie (never store token in URL or localStorage)
       await apiFetch("/api/auth/login", {
@@ -406,6 +413,37 @@ function AppShell() {
       await tryFlushQueue();
     } catch (err) {
       setAuthErr(err instanceof Error ? err.message : "Username atau PIN/Password salah.");
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRegister = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthErr(null);
+    setAuthBusy(true);
+    try {
+      await apiFetch("/api/auth/register", {
+        method: "POST",
+        body: JSON.stringify({
+          username: regUsername.trim(),
+          display_name: regDisplayName.trim(),
+          mode: regMode,
+          secret: regSecret.trim(),
+        }),
+      });
+      localStorage.removeItem("lokafin_token");
+      setRegUsername("");
+      setRegDisplayName("");
+      setRegSecret("");
+      setAuthTab("login");
+      setTxRefreshToken((n) => n + 1);
+      await checkAuth();
+      await tryFlushQueue();
+    } catch (err) {
+      setAuthErr(err instanceof Error ? err.message : "Gagal membuat akun baru.");
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -418,10 +456,7 @@ function AppShell() {
   if (authRequired && !authenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
-        <form
-          onSubmit={handleLogin}
-          className="w-full max-w-sm space-y-5 rounded-2xl border border-slate-200 bg-white p-6 shadow-md"
-        >
+        <div className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-md">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2.5">
               <img
@@ -440,56 +475,170 @@ function AppShell() {
               {isDark ? <Sun className="h-4 w-4 text-amber-400" /> : <Moon className="h-4 w-4" />}
             </button>
           </div>
-          <p className="text-sm text-slate-600">
-            {authState.multi_user
-              ? "Masukkan username dan PIN/password Anda."
-              : authState.auth_mode === "pin"
-              ? "Masukkan PIN untuk membuka Money Compass."
-              : "Masukkan password untuk membuka Money Compass."}
-          </p>
+
+          <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("login");
+                setAuthErr(null);
+              }}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                authTab === "login"
+                  ? "bg-teal-700 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Masuk
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthTab("register");
+                setAuthErr(null);
+              }}
+              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                authTab === "register"
+                  ? "bg-teal-700 text-white shadow-sm"
+                  : "text-slate-600 hover:text-slate-900"
+              }`}
+            >
+              Daftar Akun Baru
+            </button>
+          </div>
+
           {authErr && (
             <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
               {authErr}
             </div>
           )}
-          {authState.multi_user && (
-            <input
-              type="text"
-              value={loginUsername}
-              onChange={(e) => setLoginUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
-              placeholder="Username (mis. ferry)"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-              required
-            />
+
+          {authTab === "login" ? (
+            <form onSubmit={handleLogin} className="space-y-3.5">
+              <p className="text-sm text-slate-600">
+                {authState.multi_user
+                  ? "Masukkan username dan PIN/password Anda."
+                  : authState.auth_mode === "pin"
+                  ? "Masukkan PIN untuk membuka Money Compass."
+                  : "Masukkan password untuk membuka Money Compass."}
+              </p>
+              {authState.multi_user && (
+                <input
+                  type="text"
+                  value={loginUsername}
+                  onChange={(e) =>
+                    setLoginUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))
+                  }
+                  placeholder="Username (mis. ferry)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+                  required
+                />
+              )}
+              <input
+                type="password"
+                inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
+                value={pin}
+                onChange={(e) =>
+                  setPin(
+                    !authState.multi_user && authState.auth_mode === "pin"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                      : e.target.value
+                  )
+                }
+                placeholder={
+                  authState.multi_user
+                    ? "PIN / Password"
+                    : authState.auth_mode === "pin"
+                    ? "PIN"
+                    : "Password"
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+                required
+              />
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full rounded-lg bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {authBusy ? "Memproses..." : "Masuk"}
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={handleRegister} className="space-y-3">
+              <p className="text-xs text-slate-600">
+                Buat akun baru dengan ruang data kosong milik Anda sendiri (terpisah dari pengguna lain).
+              </p>
+              <input
+                type="text"
+                value={regUsername}
+                onChange={(e) =>
+                  setRegUsername(e.target.value.toLowerCase().replace(/[^a-z0-9._-]/g, ""))
+                }
+                placeholder="Username (huruf kecil, min. 2 karakter)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+              <input
+                type="text"
+                value={regDisplayName}
+                onChange={(e) => setRegDisplayName(e.target.value)}
+                placeholder="Nama Tampilan (opsional, mis. Budi)"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegMode("pin");
+                    setRegSecret((s) => s.replace(/\D/g, "").slice(0, 12));
+                  }}
+                  className={`rounded-lg border py-2 text-xs font-semibold ${
+                    regMode === "pin"
+                      ? "border-teal-600 bg-teal-50 text-teal-800"
+                      : "border-slate-300 text-slate-600"
+                  }`}
+                >
+                  PIN Angka
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRegMode("password")}
+                  className={`rounded-lg border py-2 text-xs font-semibold ${
+                    regMode === "password"
+                      ? "border-teal-600 bg-teal-50 text-teal-800"
+                      : "border-slate-300 text-slate-600"
+                  }`}
+                >
+                  Password
+                </button>
+              </div>
+              <input
+                type="password"
+                inputMode={regMode === "pin" ? "numeric" : "text"}
+                value={regSecret}
+                onChange={(e) =>
+                  setRegSecret(
+                    regMode === "pin"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                      : e.target.value
+                  )
+                }
+                placeholder={
+                  regMode === "pin" ? "Buat PIN (4-12 digit)" : "Buat Password (min. 4 karakter)"
+                }
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+              <button
+                type="submit"
+                disabled={authBusy}
+                className="w-full rounded-lg bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                {authBusy ? "Membuat Akun..." : "Buat Akun & Masuk"}
+              </button>
+            </form>
           )}
-          <input
-            type="password"
-            inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
-            value={pin}
-            onChange={(e) =>
-              setPin(
-                !authState.multi_user && authState.auth_mode === "pin"
-                  ? e.target.value.replace(/\D/g, "").slice(0, 12)
-                  : e.target.value
-              )
-            }
-            placeholder={
-              authState.multi_user
-                ? "PIN / Password"
-                : authState.auth_mode === "pin"
-                ? "PIN"
-                : "Password"
-            }
-            className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
-            required
-          />
-          <button
-            type="submit"
-            className="w-full rounded-lg bg-teal-700 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            Masuk
-          </button>
-        </form>
+        </div>
       </div>
     );
   }
