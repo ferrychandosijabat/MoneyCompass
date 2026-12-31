@@ -866,6 +866,12 @@ export const CategoriesWallets: React.FC<{
             expenseColor={expenseColor}
             emptyMessage={`Belum ada transaksi pada dompet ${selectedWalletObj.name} untuk periode ${periodWindow.label}.`}
             onOpenTransaction={onOpenTransaction}
+            onTransactionsChanged={async () => {
+              await loadAll();
+              await loadWalletTransactions(selectedWalletObj.name);
+              await loadPeriodWalletTransactions(selectedWalletObj.name);
+            }}
+            accountId={accountId}
           />
         )}
 

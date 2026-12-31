@@ -25,7 +25,13 @@ from app.api import (
     settings,
     transactions,
 )
-from app.cloud_sync import get_cloud_sync_status, is_turso_configured, pull_from_turso, push_to_turso
+from app.cloud_sync import (
+    ensure_fresh_from_turso,
+    get_cloud_sync_status,
+    is_turso_configured,
+    pull_from_turso,
+    push_to_turso,
+)
 from app.database import get_sqlite_pragmas, init_db
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
@@ -69,8 +75,16 @@ app = FastAPI(
 
 @app.middleware("http")
 async def serverless_bootstrap_middleware(request: Request, call_next):
-    if os.environ.get("VERCEL") and request.url.path.startswith("/api/"):
-        _ensure_bootstrapped()
+    if request.url.path.startswith("/api/"):
+        if os.environ.get("VERCEL"):
+            _ensure_bootstrapped()
+        if is_turso_configured() and request.url.path != "/api/health":
+            _ensure_bootstrapped()
+            is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
+            try:
+                ensure_fresh_from_turso(force_check=is_write)
+            except Exception:
+                pass
     return await call_next(request)
 
 def _build_allowed_origins() -> list[str]:

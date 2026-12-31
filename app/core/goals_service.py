@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
-
-from decimal import Decimal
 
 from app.database import (
     DEFAULT_DB_PATH,
     get_connection,
     get_current_user_id,
     init_db,
+    insert_transactions,
     normalize_wallet_color,
     round_money,
     to_decimal,
@@ -194,12 +195,18 @@ def update_goal(
 def contribute_to_goal(
     goal_id: int,
     amount_delta: float,
+    *,
+    wallet_name: str | None = None,
+    record_transaction: bool = False,
+    category: str = "Tabungan",
+    timestamp: str | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any] | None:
-    """Add (or subtract) funds from a goal and auto-update ONGOING/ACHIEVED status."""
+    """Add (or subtract) funds from a goal, optionally recording a wallet transaction."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     uid = get_current_user_id()
+    delta = to_decimal(amount_delta)
     with get_connection(resolved) as conn:
         existing = conn.execute(
             "SELECT * FROM goals WHERE id = ? AND user_id = ?", (goal_id, uid)
@@ -207,14 +214,41 @@ def contribute_to_goal(
         if existing is None:
             return None
         tgt = to_decimal(existing["target_amount"])
-        new_curr = max(Decimal("0"), to_decimal(existing["current_amount"]) + to_decimal(amount_delta))
+        new_curr = max(Decimal("0"), to_decimal(existing["current_amount"]) + delta)
         new_status = _resolve_goal_status(new_curr, tgt)
         conn.execute(
             "UPDATE goals SET current_amount = ?, status = ? WHERE id = ?",
             (round_money(new_curr), new_status, goal_id),
         )
         row = conn.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone()
-    return _format_goal(row)
+    out = _format_goal(row)
+    clean_wallet = (wallet_name or "").strip()
+    if record_transaction and clean_wallet and delta != Decimal("0"):
+        tx_type = "Expense" if delta > Decimal("0") else "Income"
+        ts_iso = (
+            timestamp.strip()
+            if timestamp and timestamp.strip()
+            else datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        )
+        inserted, _ = insert_transactions(
+            [
+                {
+                    "timestamp": ts_iso,
+                    "type": tx_type,
+                    "category": (category or "Tabungan").strip() or "Tabungan",
+                    "amount": float(abs(delta)),
+                    "currency": out["currency"],
+                    "memo": f"Tabungan Goal: {out['name']}",
+                    "wallet_raw": clean_wallet,
+                }
+            ],
+            source_file="goal_contribution",
+            source_type="manual",
+            db_path=resolved,
+        )
+        out["transaction_recorded"] = inserted > 0
+        out["wallet_name"] = clean_wallet
+    return out
 
 
 def delete_goal(goal_id: int, db_path: Path | str | None = None) -> bool:

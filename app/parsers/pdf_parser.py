@@ -11,7 +11,12 @@ import pdfplumber
 
 from app.core.categorizer import categorize_transaction
 from app.database import DEFAULT_DB_PATH, compute_fingerprint, normalize_amount, parse_wallet_field
-from app.parsers import bca_statement_parser, bni_statement_parser, seabank_statement_parser
+from app.parsers import (
+    bca_statement_parser,
+    bni_statement_parser,
+    id_bank_statement_parsers,
+    seabank_statement_parser,
+)
 from app.parsers.csv_handler import format_csv_datetime
 from app.parsers.ocr_engine import extract_text_from_image
 from app.parsers.receipt_regex import extract_receipt_fields
@@ -28,6 +33,9 @@ def _dispatch_statement_text(
         return seabank_statement_parser.parse_statement(text, tables=tables), "SeaBank e-Statement"
     if bni_statement_parser.can_parse(text):
         return bni_statement_parser.parse_statement(text, tables=tables, default_wallet="BNI"), "BNI e-Statement"
+    id_match = id_bank_statement_parsers.try_parse_indonesian_statement(text, tables=tables)
+    if id_match is not None:
+        return id_match
     return (
         bni_statement_parser.parse_statement(text, tables=tables, default_wallet=default_wallet),
         "Generic Bank Statement",

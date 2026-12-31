@@ -1,8 +1,20 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeftRight, Paperclip, Trash2 } from "lucide-react";
+import { ArrowLeftRight, CheckSquare, Paperclip, Square, Trash2 } from "lucide-react";
+import { CategoryPickerPage } from "./CategoryPickerPage";
 import { CategoryIcon } from "./CategoryVisuals";
 import { ConfirmDialog } from "./ConfirmDialog";
-import { CategoryStyle, formatIDR, TransactionRow } from "../lib/api";
+import { WalletPickerPage } from "./WalletPickerPage";
+import {
+  bulkMutateTransactionsApi,
+  CategoryDetail,
+  CategoryStyle,
+  fetchCategoryDetails,
+  fetchWallets,
+  formatIDR,
+  TransactionRow,
+  WalletBalance,
+} from "../lib/api";
+import { notifyFeedback } from "../lib/feedback";
 import { resolveTransactionIconBg } from "../lib/formatters";
 
 export function formatDayHeader(
@@ -31,6 +43,8 @@ interface DailyTransactionListProps {
   emptyMessage?: string;
   onOpenTransaction?: (tx: TransactionRow) => void;
   onDeleteTransaction?: (id: number) => void;
+  onTransactionsChanged?: () => void | Promise<void>;
+  accountId?: number | null;
 }
 
 export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
@@ -44,9 +58,75 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
   emptyMessage = "Belum ada transaksi.",
   onOpenTransaction,
   onDeleteTransaction,
+  onTransactionsChanged,
+  accountId = null,
 }) => {
   const isSingleWallet = walletScope !== "Semua";
   const [pendingDeleteTx, setPendingDeleteTx] = useState<TransactionRow | null>(null);
+  const [selectMode, setSelectMode] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkConfirmDelete, setBulkConfirmDelete] = useState(false);
+  const [bulkPicker, setBulkPicker] = useState<"category" | "wallet" | null>(null);
+  const [pickerCategories, setPickerCategories] = useState<CategoryDetail[]>([]);
+  const [pickerWallets, setPickerWallets] = useState<WalletBalance[]>([]);
+
+  const toggleSelect = (id: number) => {
+    setSelectedIds((prev) =>
+      prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]
+    );
+  };
+
+  const openBulkPicker = async (kind: "category" | "wallet") => {
+    try {
+      if (kind === "category") {
+        const cats = await fetchCategoryDetails();
+        setPickerCategories(cats.details || []);
+      } else {
+        const ws = await fetchWallets(false, false, accountId);
+        setPickerWallets(ws.filter((w) => !w.is_archived));
+      }
+      setBulkPicker(kind);
+    } catch (e) {
+      notifyFeedback("error", e instanceof Error ? e.message : "Gagal memuat daftar pilihan.");
+    }
+  };
+
+  const runBulkAction = async (payload: {
+    action: "delete" | "set_category" | "set_wallet";
+    category?: string;
+    subcategory?: string;
+    wallet_raw?: string;
+  }) => {
+    if (selectedIds.length === 0) return;
+    setBulkBusy(true);
+    try {
+      const res = await bulkMutateTransactionsApi({
+        tx_ids: selectedIds,
+        ...payload,
+      });
+      const label =
+        payload.action === "delete"
+          ? "dihapus"
+          : payload.action === "set_category"
+          ? "diubah kategorinya"
+          : "dipindahkan dompetnya";
+      notifyFeedback(
+        "success",
+        res.skipped > 0
+          ? `${res.affected} transaksi ${label} (${res.skipped} dilewati).`
+          : `${res.affected} transaksi ${label}.`
+      );
+      setSelectedIds([]);
+      setSelectMode(false);
+      setBulkPicker(null);
+      await onTransactionsChanged?.();
+    } catch (e) {
+      notifyFeedback("error", e instanceof Error ? e.message : "Gagal menjalankan aksi massal.");
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   const groupedByDay = useMemo(() => {
     const groups: { dayKey: string; items: TransactionRow[]; net: number }[] = [];
@@ -80,8 +160,109 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
     );
   }
 
+  if (bulkPicker === "category") {
+    return (
+      <CategoryPickerPage
+        title={`Ubah Kategori (${selectedIds.length} transaksi)`}
+        categories={pickerCategories}
+        selectedCategory=""
+        onSelect={(catName, subName) =>
+          runBulkAction({ action: "set_category", category: catName, subcategory: subName })
+        }
+        onBack={() => setBulkPicker(null)}
+      />
+    );
+  }
+
+  if (bulkPicker === "wallet") {
+    return (
+      <WalletPickerPage
+        title={`Pindah Dompet (${selectedIds.length} transaksi)`}
+        wallets={pickerWallets}
+        selectedWallet=""
+        onSelect={(wName) => runBulkAction({ action: "set_wallet", wallet_raw: wName })}
+        onBack={() => setBulkPicker(null)}
+      />
+    );
+  }
+
   return (
     <div className="space-y-4">
+      {onTransactionsChanged && transactions.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm">
+          {!selectMode ? (
+            <>
+              <span className="text-slate-500">{transactions.length} transaksi</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectMode(true);
+                  setSelectedIds([]);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <CheckSquare className="h-3.5 w-3.5" />
+                <span>Pilih Beberapa</span>
+              </button>
+            </>
+          ) : (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSelectedIds((prev) =>
+                      prev.length === transactions.length
+                        ? []
+                        : transactions.map((t) => t.id)
+                    )
+                  }
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-2 py-1 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  {selectedIds.length === transactions.length ? "Batal Semua" : "Pilih Semua"}
+                </button>
+                <span className="font-bold text-teal-700">{selectedIds.length} dipilih</span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={bulkBusy || selectedIds.length === 0}
+                  onClick={() => openBulkPicker("category")}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Ubah Kategori
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy || selectedIds.length === 0}
+                  onClick={() => openBulkPicker("wallet")}
+                  className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 font-semibold text-slate-800 hover:bg-slate-50 disabled:opacity-50"
+                >
+                  Pindah Dompet
+                </button>
+                <button
+                  type="button"
+                  disabled={bulkBusy || selectedIds.length === 0}
+                  onClick={() => setBulkConfirmDelete(true)}
+                  className="rounded-lg border border-red-300 bg-red-50 px-2.5 py-1 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                >
+                  Hapus
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectMode(false);
+                    setSelectedIds([]);
+                  }}
+                  className="rounded-lg bg-slate-900 px-2.5 py-1 font-semibold text-white"
+                >
+                  Selesai
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
       {groupedByDay.map((group) => {
         const { dayNum, weekday, monthYear } = formatDayHeader(
           group.dayKey,
@@ -159,21 +340,36 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                   ? formatIDR(Math.abs(t.amount))
                   : formatIDR(displayAmt);
 
+                const isSelected = selectedIds.includes(t.id);
                 return (
                   <div
                     key={t.id}
                     role="button"
                     tabIndex={0}
-                    onClick={() => onOpenTransaction?.(t)}
+                    onClick={() =>
+                      selectMode ? toggleSelect(t.id) : onOpenTransaction?.(t)
+                    }
                     onKeyDown={(e) => {
                       if (e.key === "Enter" || e.key === " ") {
                         e.preventDefault();
-                        onOpenTransaction?.(t);
+                        if (selectMode) toggleSelect(t.id);
+                        else onOpenTransaction?.(t);
                       }
                     }}
-                    className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50"
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50 ${
+                      isSelected ? "bg-teal-50/60" : ""
+                    }`}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
+                      {selectMode && (
+                        <span className="shrink-0 text-teal-700">
+                          {isSelected ? (
+                            <CheckSquare className="h-4 w-4" />
+                          ) : (
+                            <Square className="h-4 w-4 text-slate-400" />
+                          )}
+                        </span>
+                      )}
                       <span
                         className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white"
                         style={{ backgroundColor: iconBg }}
@@ -242,6 +438,19 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
           </section>
         );
       })}
+      <ConfirmDialog
+        open={bulkConfirmDelete}
+        title={`Hapus ${selectedIds.length} transaksi?`}
+        description="Semua transaksi terpilih akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+        confirmLabel="Ya, Hapus Semua"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          setBulkConfirmDelete(false);
+          runBulkAction({ action: "delete" });
+        }}
+        onCancel={() => setBulkConfirmDelete(false)}
+      />
       <ConfirmDialog
         open={pendingDeleteTx !== null}
         title="Hapus transaksi?"

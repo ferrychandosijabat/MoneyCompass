@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import base64
 import os
+import secrets
 import sqlite3
 import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -251,6 +253,12 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     )
     """,
+    """
+    CREATE TABLE IF NOT EXISTS _mc_sync_meta (
+        k TEXT PRIMARY KEY,
+        v TEXT NOT NULL
+    )
+    """,
 )
 
 CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
@@ -287,6 +295,8 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
 
 _LOCK = threading.RLock()
 _LAST_SYNCED: dict[str, dict[str, dict[int, tuple[Any, ...]]]] = {}
+_LOCAL_SYNC_REV: dict[str, str] = {}
+_LAST_REV_CHECK_TS: dict[str, float] = {}
 _HYDRATING: set[str] = set()
 _MIGRATED_TURSO_HOSTS: set[str] = set()
 _CUSTOM_TRANSPORT: httpx.BaseTransport | None = None
@@ -296,6 +306,7 @@ _SYNC_STATUS: dict[str, Any] = {
     "last_error": None,
     "pushed_batches": 0,
     "pulled_rows": 0,
+    "sync_rev": None,
 }
 
 
@@ -336,6 +347,8 @@ def reset_sync_state() -> None:
     """Clear cached baselines and status (useful in unit tests)."""
     with _LOCK:
         _LAST_SYNCED.clear()
+        _LOCAL_SYNC_REV.clear()
+        _LAST_REV_CHECK_TS.clear()
         _HYDRATING.clear()
         _MIGRATED_TURSO_HOSTS.clear()
         _SYNC_STATUS.update(
@@ -345,6 +358,7 @@ def reset_sync_state() -> None:
                 "last_error": None,
                 "pushed_batches": 0,
                 "pulled_rows": 0,
+                "sync_rev": None,
             }
         )
 
@@ -547,11 +561,14 @@ def pull_from_turso(db_path: Path | str | None = None) -> dict[str, Any]:
 
     stmts: list[tuple[str, Sequence[Any]]] = [(sql, ()) for sql in CLOUD_SCHEMA_STATEMENTS]
     stmts.extend((f"SELECT * FROM {t} ORDER BY id ASC", ()) for t in SYNC_TABLES)
+    stmts.append(("SELECT v FROM _mc_sync_meta WHERE k = 'rev'", ()))
 
     try:
         _ensure_remote_turso_schema()
         results = execute_turso_pipeline(stmts)
-        select_results = results[len(CLOUD_SCHEMA_STATEMENTS) :]
+        select_results = results[len(CLOUD_SCHEMA_STATEMENTS) : len(CLOUD_SCHEMA_STATEMENTS) + len(SYNC_TABLES)]
+        rev_res = results[-1]
+        remote_rev = str(rev_res["rows"][0].get("v") or "") if rev_res.get("rows") else ""
         cloud_tables: dict[str, dict[str, Any]] = {}
         has_cloud_data = False
         total_rows = 0
@@ -624,8 +641,11 @@ def pull_from_turso(db_path: Path | str | None = None) -> dict[str, Any]:
 
         with _LOCK:
             _LAST_SYNCED[db_key] = baseline
+            _LOCAL_SYNC_REV[db_key] = remote_rev
+            _LAST_REV_CHECK_TS[db_key] = time.monotonic()
             _SYNC_STATUS["last_pull_at"] = _now_iso()
             _SYNC_STATUS["pulled_rows"] = total_rows
+            _SYNC_STATUS["sync_rev"] = remote_rev
             _SYNC_STATUS["last_error"] = None
 
         return {"enabled": True, "action": "pulled", "rows": total_rows}
@@ -687,16 +707,65 @@ def push_to_turso(
         if change_count == 0:
             return {"enabled": True, "pushed": 0}
 
+        new_rev = f"{int(time.time() * 1000)}-{secrets.token_hex(4)}"
+        stmts.append(
+            ("INSERT OR REPLACE INTO _mc_sync_meta (k, v) VALUES ('rev', ?)", (new_rev,))
+        )
         stmts.append(("PRAGMA foreign_keys = ON", ()))
 
         try:
             _ensure_remote_turso_schema()
             execute_turso_pipeline(stmts)
             _LAST_SYNCED[db_key] = current
+            _LOCAL_SYNC_REV[db_key] = new_rev
+            _LAST_REV_CHECK_TS[db_key] = time.monotonic()
             _SYNC_STATUS["last_push_at"] = _now_iso()
             _SYNC_STATUS["pushed_batches"] = int(_SYNC_STATUS["pushed_batches"]) + 1
             _SYNC_STATUS["last_error"] = None
-            return {"enabled": True, "pushed": change_count}
+            _SYNC_STATUS["sync_rev"] = new_rev
+            return {"enabled": True, "pushed": change_count, "sync_rev": new_rev}
         except Exception as exc:
             _SYNC_STATUS["last_error"] = str(exc)
             raise
+
+
+def ensure_fresh_from_turso(
+    db_path: Path | str | None = None,
+    *,
+    force_check: bool = False,
+    min_check_interval_sec: float = 3.0,
+) -> dict[str, Any]:
+    """Check remote sync revision and pull changes if another warm instance wrote to Turso."""
+    if not is_turso_configured():
+        return {"enabled": False, "action": "noop"}
+
+    from app.database import DEFAULT_DB_PATH, _resolve_db_path
+
+    resolved = _resolve_db_path(db_path or DEFAULT_DB_PATH)
+    db_key = str(resolved.resolve())
+    if db_key in _HYDRATING:
+        return {"enabled": True, "action": "hydrating"}
+    if db_key not in _LAST_SYNCED:
+        return pull_from_turso(resolved)
+
+    now = time.monotonic()
+    with _LOCK:
+        last_check = _LAST_REV_CHECK_TS.get(db_key, 0.0)
+        local_rev = _LOCAL_SYNC_REV.get(db_key, "")
+    if not force_check and (now - last_check) < min_check_interval_sec:
+        return {"enabled": True, "action": "cached", "rev": local_rev}
+
+    results = execute_turso_pipeline(
+        [
+            ("CREATE TABLE IF NOT EXISTS _mc_sync_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)", ()),
+            ("SELECT v FROM _mc_sync_meta WHERE k = 'rev'", ()),
+        ]
+    )
+    rev_res = results[-1]
+    remote_rev = str(rev_res["rows"][0].get("v") or "") if rev_res.get("rows") else ""
+    with _LOCK:
+        _LAST_REV_CHECK_TS[db_key] = time.monotonic()
+
+    if remote_rev != local_rev:
+        return pull_from_turso(resolved)
+    return {"enabled": True, "action": "up_to_date", "rev": remote_rev}

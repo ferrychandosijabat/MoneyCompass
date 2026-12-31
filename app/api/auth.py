@@ -43,6 +43,7 @@ SETTING_AUTH_HASH = "auth_secret_hash"
 SETTING_AUTH_MODE = "auth_mode"  # "pin" | "password"
 SETTING_SESSION_HMAC_KEY = "session_hmac_key"
 SETTING_ALLOW_REGISTER = "allow_public_register"
+SETTING_INVITE_CODE = "register_invite_code"
 SETTING_RATE_LIMITS = "auth_rate_limits"
 
 _FAILED_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
@@ -68,6 +69,7 @@ class RegisterRequest(BaseModel):
     display_name: str = ""
     mode: str = "pin"  # "pin" or "password"
     secret: str
+    invite_code: str = ""
 
 
 class SetupLockRequest(BaseModel):
@@ -98,6 +100,15 @@ class AdminUpdateUserRequest(BaseModel):
 
 class RegistrationPolicyRequest(BaseModel):
     allow_register: bool
+    invite_code: str | None = None
+
+
+class SelfProfileUpdateRequest(BaseModel):
+    display_name: str
+
+
+class DeleteSelfAccountRequest(BaseModel):
+    current_secret: str = ""
 
 
 def _hash_secret(secret: str, salt: str | None = None) -> str:
@@ -150,6 +161,10 @@ def _is_https_request(request: Request | None) -> bool:
 
 def is_public_register_allowed() -> bool:
     return get_app_setting(SETTING_ALLOW_REGISTER, "1") != "0"
+
+
+def is_invite_code_required() -> bool:
+    return bool(get_app_setting(SETTING_INVITE_CODE, "").strip())
 
 
 def is_current_user_admin() -> bool:
@@ -414,6 +429,7 @@ def auth_status(request: Request) -> dict[str, Any]:
             "source": "none",
             "multi_user": False,
             "allow_register": allow_reg,
+            "invite_code_required": is_invite_code_required(),
             "current_user": {
                 "id": 1,
                 "username": u1["username"] if u1 else "admin",
@@ -431,6 +447,7 @@ def auth_status(request: Request) -> dict[str, Any]:
         "source": u_state["source"],
         "multi_user": multi,
         "allow_register": allow_reg,
+        "invite_code_required": is_invite_code_required(),
         "current_user": (
             {
                 "id": int(cur_user["id"]),
@@ -505,6 +522,7 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
         "source": target_state["source"],
         "multi_user": multi,
         "allow_register": is_public_register_allowed(),
+        "invite_code_required": is_invite_code_required(),
         "current_user": (
             {
                 "id": int(cur_user["id"]),
@@ -535,6 +553,18 @@ def auth_register(payload: RegisterRequest, request: Request, response: Response
             status_code=429,
             content={"detail": "Terlalu banyak pendaftaran akun baru dari jaringan ini. Coba lagi nanti."},
         )
+
+    expected_invite = get_app_setting(SETTING_INVITE_CODE, "").strip()
+    if expected_invite:
+        provided_invite = (payload.invite_code or "").strip()
+        if not provided_invite or not hmac.compare_digest(
+            provided_invite.encode("utf-8"), expected_invite.encode("utf-8")
+        ):
+            _record_rate_limit_hits([f"ip:{ip}"], now)
+            return JSONResponse(  # type: ignore[return-value]
+                status_code=403,
+                content={"detail": "Kode undangan (Invite Code) tidak valid."},
+            )
 
     admin_state = _get_auth_state(1)
     if admin_state["source"] == "none":
@@ -572,6 +602,7 @@ def auth_register(payload: RegisterRequest, request: Request, response: Response
         "source": "account",
         "multi_user": _is_multi_user_mode(),
         "allow_register": is_public_register_allowed(),
+        "invite_code_required": is_invite_code_required(),
         "current_user": {
             "id": new_uid,
             "username": str(user["username"]),
@@ -670,13 +701,69 @@ def _require_admin() -> JSONResponse | None:
     return None
 
 
+@router.get("/registration-policy")
+def admin_get_registration_policy() -> dict[str, Any]:
+    denied = _require_admin()
+    if denied is not None:
+        return denied  # type: ignore[return-value]
+    return {
+        "allow_register": is_public_register_allowed(),
+        "invite_code_required": is_invite_code_required(),
+        "invite_code": get_app_setting(SETTING_INVITE_CODE, "").strip(),
+    }
+
+
 @router.post("/registration-policy")
 def admin_set_registration_policy(payload: RegistrationPolicyRequest) -> dict[str, Any]:
     denied = _require_admin()
     if denied is not None:
         return denied  # type: ignore[return-value]
     set_app_setting(SETTING_ALLOW_REGISTER, "1" if payload.allow_register else "0")
-    return {"allow_register": bool(payload.allow_register)}
+    if payload.invite_code is not None:
+        clean_code = payload.invite_code.strip()
+        if clean_code:
+            set_app_setting(SETTING_INVITE_CODE, clean_code)
+        else:
+            delete_app_setting(SETTING_INVITE_CODE)
+    return {
+        "allow_register": bool(payload.allow_register),
+        "invite_code_required": is_invite_code_required(),
+        "invite_code": get_app_setting(SETTING_INVITE_CODE, "").strip(),
+    }
+
+
+@router.put("/profile")
+def update_own_profile(payload: SelfProfileUpdateRequest) -> dict[str, Any]:
+    uid = get_current_user_id()
+    clean_name = (payload.display_name or "").strip()
+    if not clean_name or len(clean_name) > 50:
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=400,
+            content={"detail": "Nama tampilan harus 1 sampai 50 karakter."},
+        )
+    updated = update_user_record(uid, display_name=clean_name)
+    if updated is None:
+        return JSONResponse(status_code=404, content={"detail": "User tidak ditemukan."})  # type: ignore[return-value]
+    return {"current_user": updated}
+
+
+@router.post("/delete-self")
+def delete_own_account(payload: DeleteSelfAccountRequest, response: Response) -> dict[str, Any]:
+    uid = get_current_user_id()
+    if uid == 1:
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=400,
+            content={"detail": "Akun admin utama tidak dapat dihapus."},
+        )
+    current_state = _get_auth_state(uid)
+    if not _verify_raw_secret((payload.current_secret or "").strip(), current_state):
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=401,
+            content={"detail": "PIN / Password saat ini salah."},
+        )
+    delete_user_and_data(uid)
+    response.delete_cookie(key=COOKIE_NAME, path="/")
+    return {"deleted": True, "authenticated": False}
 
 
 @router.get("/users")

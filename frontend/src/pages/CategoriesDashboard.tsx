@@ -496,6 +496,7 @@ export const CategoriesDashboard: React.FC<{
       await loadAll();
       if (selectedCatName) {
         await loadCategoryTransactions(selectedCatName);
+        await loadPeriodCategoryTransactions(selectedCatName);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menghapus transaksi.");
@@ -1071,6 +1072,12 @@ export const CategoriesDashboard: React.FC<{
             emptyMessage={`Belum ada transaksi kategori ${selectedCatObj.name} untuk periode ${periodWindow.label}.`}
             onOpenTransaction={onOpenTransaction}
             onDeleteTransaction={handleDeleteTx}
+            onTransactionsChanged={async () => {
+              await loadAll();
+              await loadCategoryTransactions(selectedCatObj.name);
+              await loadPeriodCategoryTransactions(selectedCatObj.name);
+            }}
+            accountId={accountId}
           />
         )}
 

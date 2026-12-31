@@ -32,6 +32,7 @@ export interface AuthState {
   source: "none" | "account" | "env";
   multi_user?: boolean;
   allow_register?: boolean;
+  invite_code_required?: boolean;
   current_user?: AuthUserSummary | null;
 }
 
@@ -63,14 +64,102 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
   const [newUserSecret, setNewUserSecret] = useState("");
   const [userBusy, setUserBusy] = useState(false);
   const [pendingDeleteUser, setPendingDeleteUser] = useState<AuthUserSummary | null>(null);
+  const [inviteCode, setInviteCode] = useState("");
+  const [profileName, setProfileName] = useState(authState.current_user?.display_name || "");
+  const [profileBusy, setProfileBusy] = useState(false);
+  const [selfDeleteSecret, setSelfDeleteSecret] = useState("");
+  const [confirmSelfDelete, setConfirmSelfDelete] = useState(false);
 
   const loadUsers = async () => {
     if (!isAdmin) return;
     try {
-      const res = await apiFetch<{ items: AuthUserSummary[] }>("/api/auth/users");
-      setUsers(res.items || []);
+      const [usersRes, polRes] = await Promise.all([
+        apiFetch<{ items: AuthUserSummary[] }>("/api/auth/users"),
+        apiFetch<{ invite_code?: string }>("/api/auth/registration-policy").catch(() => ({
+          invite_code: "",
+        })),
+      ]);
+      setUsers(usersRes.items || []);
+      setInviteCode(polRes.invite_code || "");
     } catch {
       // ignore
+    }
+  };
+
+  useEffect(() => {
+    setProfileName(authState.current_user?.display_name || "");
+  }, [authState.current_user?.display_name]);
+
+  const handleSaveProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profileName.trim()) return;
+    setProfileBusy(true);
+    setError(null);
+    try {
+      await apiFetch("/api/auth/profile", {
+        method: "PUT",
+        body: JSON.stringify({ display_name: profileName.trim() }),
+      });
+      await onAuthChange();
+      notifyFeedback("success", "Nama tampilan diperbarui.");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal memperbarui profil.";
+      setError(msg);
+      notifyFeedback("error", msg);
+    } finally {
+      setProfileBusy(false);
+    }
+  };
+
+  const handleSaveInviteCode = async (nextCode: string) => {
+    setUserBusy(true);
+    setError(null);
+    try {
+      const res = await apiFetch<{ invite_code?: string; invite_code_required?: boolean }>(
+        "/api/auth/registration-policy",
+        {
+          method: "POST",
+          body: JSON.stringify({
+            allow_register: authState.allow_register !== false,
+            invite_code: nextCode,
+          }),
+        }
+      );
+      setInviteCode(res.invite_code || "");
+      await onAuthChange();
+      notifyFeedback(
+        "success",
+        res.invite_code_required
+          ? "Kode undangan pendaftaran disimpan."
+          : "Kode undangan pendaftaran dihapus."
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menyimpan kode undangan.";
+      setError(msg);
+      notifyFeedback("error", msg);
+    } finally {
+      setUserBusy(false);
+    }
+  };
+
+  const handleDeleteSelfAccount = async () => {
+    setConfirmSelfDelete(false);
+    setUserBusy(true);
+    setError(null);
+    try {
+      await apiFetch("/api/auth/delete-self", {
+        method: "POST",
+        body: JSON.stringify({ current_secret: selfDeleteSecret.trim() }),
+      });
+      setSelfDeleteSecret("");
+      notifyFeedback("success", "Akun dan seluruh data Anda telah dihapus.");
+      await onAuthChange();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "Gagal menghapus akun.";
+      setError(msg);
+      notifyFeedback("error", msg);
+    } finally {
+      setUserBusy(false);
     }
   };
 
@@ -440,17 +529,36 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
       )}
 
       {authState.current_user && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
-          <div className="flex items-center gap-2">
-            <UserCheck className="h-4 w-4 text-teal-700" />
-            <span>
-              Login sebagai <strong>{authState.current_user.display_name}</strong> (
-              <code>@{authState.current_user.username}</code>)
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <UserCheck className="h-4 w-4 text-teal-700" />
+              <span>
+                Login sebagai <strong>{authState.current_user.display_name}</strong> (
+                <code>@{authState.current_user.username}</code>)
+              </span>
+            </div>
+            <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
+              {authState.current_user.role === "admin" ? "Admin" : "Pengguna"}
             </span>
           </div>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
-            {authState.current_user.role === "admin" ? "Admin" : "Pengguna"}
-          </span>
+          <form onSubmit={handleSaveProfile} className="flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3">
+            <input
+              value={profileName}
+              onChange={(e) => setProfileName(e.target.value)}
+              placeholder="Nama Tampilan"
+              maxLength={50}
+              className="min-w-[160px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              required
+            />
+            <button
+              type="submit"
+              disabled={profileBusy}
+              className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+            >
+              {profileBusy ? "Menyimpan..." : "Simpan Nama"}
+            </button>
+          </form>
         </div>
       )}
 
@@ -513,6 +621,41 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
             >
               {authState.allow_register !== false ? "Nonaktifkan" : "Aktifkan"}
             </button>
+          </div>
+
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+            <div>
+              <div className="font-bold text-slate-900">Invite Code (Opsional)</div>
+              <div className="text-[11px] text-slate-500">
+                Jika diisi, pengguna baru wajib memasukkan kode ini saat daftar mandiri.
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <input
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value)}
+                placeholder="Contoh: KELUARGA2027"
+                className="min-w-[150px] flex-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs"
+              />
+              <button
+                type="button"
+                disabled={userBusy}
+                onClick={() => handleSaveInviteCode(inviteCode)}
+                className="rounded-lg bg-teal-700 px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                Simpan Kode
+              </button>
+              {inviteCode && (
+                <button
+                  type="button"
+                  disabled={userBusy}
+                  onClick={() => handleSaveInviteCode("")}
+                  className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                >
+                  Hapus Kode
+                </button>
+              )}
+            </div>
           </div>
 
           <form onSubmit={handleCreateUser} className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
@@ -632,6 +775,44 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
           </div>
         </div>
       )}
+
+      {authState.current_user && authState.current_user.role !== "admin" && (
+        <div className="space-y-3 rounded-xl border border-red-200 bg-red-50/40 p-5 text-xs shadow-sm">
+          <div>
+            <h3 className="text-sm font-bold text-red-800">Hapus Akun & Data Saya</h3>
+            <p className="mt-0.5 text-[11px] text-slate-600">
+              Menghapus akun ini beserta seluruh transaksi, dompet, goal, dan hutang milik Anda secara permanen.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <input
+              type="password"
+              value={selfDeleteSecret}
+              onChange={(e) => setSelfDeleteSecret(e.target.value)}
+              placeholder="Konfirmasi PIN / Password Anda"
+              className="min-w-[160px] flex-1 rounded-lg border border-red-300 bg-white px-3 py-2 text-xs"
+            />
+            <button
+              type="button"
+              disabled={userBusy || !selfDeleteSecret.trim()}
+              onClick={() => setConfirmSelfDelete(true)}
+              className="rounded-lg bg-red-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+            >
+              Hapus Akun Saya
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={confirmSelfDelete}
+        title="Hapus Akun & Seluruh Data?"
+        description="Tindakan ini tidak dapat dibatalkan. Semua data Anda akan dihapus permanen."
+        confirmLabel="Ya, Hapus Akun"
+        danger
+        onConfirm={handleDeleteSelfAccount}
+        onCancel={() => setConfirmSelfDelete(false)}
+      />
 
       <ConfirmDialog
         open={pendingDeleteUser !== null}

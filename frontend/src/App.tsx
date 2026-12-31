@@ -39,21 +39,44 @@ import {
 import { flushOfflineQueue, getOfflineQueue } from "./lib/offlineQueue";
 import { useReviewMode } from "./lib/reviewMode";
 import { ThemeProvider, useTheme } from "./lib/theme";
-import { Account, AuthState } from "./pages/Account";
-import { Budgets } from "./pages/Budgets";
-import { CalendarView } from "./pages/CalendarView";
-import { CategoriesDashboard } from "./pages/CategoriesDashboard";
-import { CategoriesWallets } from "./pages/CategoriesWallets";
 import { Dashboard } from "./pages/Dashboard";
-import { Debts } from "./pages/Debts";
-import { ExportBackup } from "./pages/ExportBackup";
-import { Goals } from "./pages/Goals";
-import { InsightsHub } from "./pages/InsightsHub";
-import { RecurringBills } from "./pages/RecurringBills";
-import { SettingsHub } from "./pages/SettingsHub";
-import { StagingImport } from "./pages/StagingImport";
-import { StatisticView } from "./pages/StatisticView";
-import { TransactionPage, TransactionPageMode } from "./pages/TransactionPage";
+import type { AuthState } from "./pages/Account";
+import type { TransactionPageMode } from "./pages/TransactionPage";
+
+const Account = React.lazy(() => import("./pages/Account").then((m) => ({ default: m.Account })));
+const Budgets = React.lazy(() => import("./pages/Budgets").then((m) => ({ default: m.Budgets })));
+const CalendarView = React.lazy(() =>
+  import("./pages/CalendarView").then((m) => ({ default: m.CalendarView }))
+);
+const CategoriesDashboard = React.lazy(() =>
+  import("./pages/CategoriesDashboard").then((m) => ({ default: m.CategoriesDashboard }))
+);
+const CategoriesWallets = React.lazy(() =>
+  import("./pages/CategoriesWallets").then((m) => ({ default: m.CategoriesWallets }))
+);
+const Debts = React.lazy(() => import("./pages/Debts").then((m) => ({ default: m.Debts })));
+const ExportBackup = React.lazy(() =>
+  import("./pages/ExportBackup").then((m) => ({ default: m.ExportBackup }))
+);
+const Goals = React.lazy(() => import("./pages/Goals").then((m) => ({ default: m.Goals })));
+const InsightsHub = React.lazy(() =>
+  import("./pages/InsightsHub").then((m) => ({ default: m.InsightsHub }))
+);
+const RecurringBills = React.lazy(() =>
+  import("./pages/RecurringBills").then((m) => ({ default: m.RecurringBills }))
+);
+const SettingsHub = React.lazy(() =>
+  import("./pages/SettingsHub").then((m) => ({ default: m.SettingsHub }))
+);
+const StagingImport = React.lazy(() =>
+  import("./pages/StagingImport").then((m) => ({ default: m.StagingImport }))
+);
+const StatisticView = React.lazy(() =>
+  import("./pages/StatisticView").then((m) => ({ default: m.StatisticView }))
+);
+const TransactionPage = React.lazy(() =>
+  import("./pages/TransactionPage").then((m) => ({ default: m.TransactionPage }))
+);
 
 const TABS = [
   { id: "dashboard", label: "Transaction", icon: LayoutDashboard },
@@ -265,6 +288,7 @@ function AppShell() {
     source: "none",
     multi_user: false,
     allow_register: true,
+    invite_code_required: false,
     current_user: null,
   });
   const authRequired = authState.auth_required;
@@ -276,6 +300,7 @@ function AppShell() {
   const [regDisplayName, setRegDisplayName] = useState("");
   const [regMode, setRegMode] = useState<"pin" | "password">("pin");
   const [regSecret, setRegSecret] = useState("");
+  const [regInviteCode, setRegInviteCode] = useState("");
   const [authBusy, setAuthBusy] = useState(false);
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -293,6 +318,7 @@ function AppShell() {
         source: (st.source as AuthState["source"]) || "none",
         multi_user: Boolean(st.multi_user),
         allow_register: st.allow_register !== false,
+        invite_code_required: Boolean(st.invite_code_required),
         current_user: st.current_user ?? null,
       });
       setIsOnline(true);
@@ -431,12 +457,14 @@ function AppShell() {
           display_name: regDisplayName.trim(),
           mode: regMode,
           secret: regSecret.trim(),
+          invite_code: regInviteCode.trim(),
         }),
       });
       localStorage.removeItem("lokafin_token");
       setRegUsername("");
       setRegDisplayName("");
       setRegSecret("");
+      setRegInviteCode("");
       setAuthTab("login");
       setTxRefreshToken((n) => n + 1);
       await checkAuth();
@@ -633,6 +661,16 @@ function AppShell() {
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 required
               />
+              {authState.invite_code_required && (
+                <input
+                  type="text"
+                  value={regInviteCode}
+                  onChange={(e) => setRegInviteCode(e.target.value)}
+                  placeholder="Kode Undangan (Invite Code)"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                  required
+                />
+              )}
               <button
                 type="submit"
                 disabled={authBusy}
@@ -888,6 +926,13 @@ function AppShell() {
       <FeedbackHost />
 
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5 md:py-6">
+        <React.Suspense
+          fallback={
+            <div className="rounded-xl border border-slate-200 bg-white py-12 text-center text-xs font-semibold text-slate-500">
+              Memuat halaman...
+            </div>
+          }
+        >
         {txView && (
           <TransactionPage
             mode={txView.mode}
@@ -942,7 +987,12 @@ function AppShell() {
           />
         )}
         {tab === "budgets" && <Budgets />}
-        {tab === "goals" && <Goals accountId={activeAccountId} />}
+        {tab === "goals" && (
+          <Goals
+            accountId={activeAccountId}
+            onTransactionRecorded={() => setTxRefreshToken((n) => n + 1)}
+          />
+        )}
         {tab === "bills" && <RecurringBills />}
         {tab === "debts" && <Debts />}
         {(tab === "wallets" || tab === "manage") && (
@@ -988,6 +1038,7 @@ function AppShell() {
           />
         )}
         </div>
+        </React.Suspense>
       </main>
 
       <QuickEntrySheet

@@ -267,7 +267,7 @@ export const StagingImport: React.FC = () => {
           Impor Multi-Format & Staging Review
         </h2>
         <p className="mt-1 text-xs text-slate-600">
-          Unggah CSV, PDF mutasi bank (BCA/SeaBank/BNI), atau foto struk/QRIS langsung dari kamera HP ke server lokal.
+          Unggah CSV, PDF mutasi bank/e-wallet (BCA, SeaBank, BNI, Mandiri, Bank Jago, BRI, GoPay, ShopeePay), atau foto struk/QRIS.
         </p>
 
         <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">

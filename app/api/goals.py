@@ -43,6 +43,9 @@ class GoalUpdateRequest(BaseModel):
 
 class GoalContributeRequest(BaseModel):
     amount: float
+    wallet_name: str | None = None
+    record_transaction: bool = False
+    category: str = "Tabungan"
 
 
 @router.get("")
@@ -77,7 +80,13 @@ def update_goal_endpoint(goal_id: int, payload: GoalUpdateRequest) -> dict[str, 
 @router.post("/{goal_id}/contribute")
 def contribute_goal_endpoint(goal_id: int, payload: GoalContributeRequest) -> dict[str, Any]:
     try:
-        item = contribute_to_goal(goal_id, payload.amount)
+        item = contribute_to_goal(
+            goal_id,
+            payload.amount,
+            wallet_name=payload.wallet_name,
+            record_transaction=payload.record_transaction,
+            category=payload.category,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     if item is None:

@@ -500,12 +500,38 @@ export async function createGoalApi(payload: {
   return res.item;
 }
 
-export async function contributeGoalApi(goalId: number, amount: number): Promise<GoalItem> {
-  const res = await apiFetch<{ item: GoalItem }>(`/api/goals/${goalId}/contribute`, {
+export async function contributeGoalApi(
+  goalId: number,
+  amount: number,
+  opts?: { wallet_name?: string; record_transaction?: boolean; category?: string }
+): Promise<GoalItem & { transaction_recorded?: boolean; wallet_name?: string }> {
+  const res = await apiFetch<{
+    item: GoalItem & { transaction_recorded?: boolean; wallet_name?: string };
+  }>(`/api/goals/${goalId}/contribute`, {
     method: "POST",
-    body: JSON.stringify({ amount }),
+    body: JSON.stringify({
+      amount,
+      ...(opts?.wallet_name ? { wallet_name: opts.wallet_name } : {}),
+      ...(opts?.record_transaction !== undefined
+        ? { record_transaction: opts.record_transaction }
+        : {}),
+      ...(opts?.category ? { category: opts.category } : {}),
+    }),
   });
   return res.item;
+}
+
+export async function bulkMutateTransactionsApi(payload: {
+  tx_ids: number[];
+  action: "delete" | "set_category" | "set_wallet";
+  category?: string;
+  subcategory?: string;
+  wallet_raw?: string;
+}): Promise<{ affected: number; skipped: number }> {
+  return apiFetch<{ affected: number; skipped: number }>("/api/transactions/bulk", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
 }
 
 export async function deleteGoalApi(goalId: number): Promise<void> {

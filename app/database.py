@@ -54,6 +54,7 @@ _SENSITIVE_SETTING_KEYS = {
     "session_hmac_key",
     "allow_public_register",
     "auth_rate_limits",
+    "register_invite_code",
 }
 
 
@@ -1434,6 +1435,94 @@ def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
             for did in affected_debts:
                 _recalc_debt_in_conn(conn, did)
         return cur.rowcount > 0
+
+
+def bulk_mutate_transactions(
+    tx_ids: list[int],
+    action: str,
+    *,
+    category: str | None = None,
+    subcategory: str | None = None,
+    wallet_raw: str | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, int]:
+    """Perform user-scoped bulk delete, category change, or wallet change on transactions."""
+    init_db(db_path)
+    seen: set[int] = set()
+    clean_ids: list[int] = []
+    for raw_id in tx_ids:
+        try:
+            tid = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if tid > 0 and tid not in seen:
+            seen.add(tid)
+            clean_ids.append(tid)
+
+    act = (action or "").strip().lower()
+    uid = get_current_user_id()
+    affected = 0
+    skipped = 0
+
+    if act == "delete":
+        for tid in clean_ids:
+            if delete_transaction(tid, db_path=db_path):
+                affected += 1
+            else:
+                skipped += 1
+        return {"affected": affected, "skipped": skipped}
+
+    if act == "set_category":
+        raw_cat = str(category or "").strip()
+        if not raw_cat:
+            raise ValueError("Kategori wajib dipilih.")
+        clean_cat = resolve_known_category(raw_cat, db_path=db_path)
+        clean_sub = str(subcategory or "").strip()
+        for tid in clean_ids:
+            with get_connection(db_path) as conn:
+                row = conn.execute(
+                    "SELECT type FROM transactions WHERE id = ? AND user_id = ?",
+                    (tid, uid),
+                ).fetchone()
+            if row is None or str(row["type"]) == "Transfer":
+                skipped += 1
+                continue
+            try:
+                if update_transaction(
+                    tid,
+                    {"category": clean_cat, "subcategory": clean_sub},
+                    db_path=db_path,
+                ):
+                    affected += 1
+                else:
+                    skipped += 1
+            except (sqlite3.IntegrityError, ValueError):
+                skipped += 1
+        return {"affected": affected, "skipped": skipped}
+
+    if act == "set_wallet":
+        clean_w = str(wallet_raw or "").strip()
+        if not clean_w:
+            raise ValueError("Dompet wajib dipilih.")
+        for tid in clean_ids:
+            with get_connection(db_path) as conn:
+                row = conn.execute(
+                    "SELECT type FROM transactions WHERE id = ? AND user_id = ?",
+                    (tid, uid),
+                ).fetchone()
+            if row is None or str(row["type"]) == "Transfer":
+                skipped += 1
+                continue
+            try:
+                if update_transaction(tid, {"wallet_raw": clean_w}, db_path=db_path):
+                    affected += 1
+                else:
+                    skipped += 1
+            except (sqlite3.IntegrityError, ValueError):
+                skipped += 1
+        return {"affected": affected, "skipped": skipped}
+
+    raise ValueError("Aksi bulk tidak valid.")
 
 
 def fetch_wallets(

@@ -23,6 +23,7 @@ from app.core.debts_service import get_debts_summary
 from app.database import (
     VALID_TYPES,
     add_category_rule,
+    bulk_mutate_transactions,
     create_subcategory,
     delete_category,
     delete_category_rule,
@@ -509,6 +510,32 @@ def create_transaction(
         "fee_recorded": fee_recorded and inserted > 0,
         "idempotent_replay": bool(clean_idem and inserted == 0 and skipped >= 1),
     }
+
+
+class BulkTransactionRequest(BaseModel):
+    tx_ids: list[int]
+    action: str  # "delete" | "set_category" | "set_wallet"
+    category: str | None = None
+    subcategory: str | None = None
+    wallet_raw: str | None = None
+
+
+@router.post("/transactions/bulk")
+def bulk_transactions_endpoint(payload: BulkTransactionRequest) -> dict[str, int]:
+    if not payload.tx_ids:
+        raise HTTPException(status_code=400, detail="Pilih minimal 1 transaksi.")
+    if len(payload.tx_ids) > 500:
+        raise HTTPException(status_code=400, detail="Maksimal 500 transaksi per aksi.")
+    try:
+        return bulk_mutate_transactions(
+            payload.tx_ids,
+            payload.action,
+            category=payload.category,
+            subcategory=payload.subcategory,
+            wallet_raw=payload.wallet_raw,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.put("/transactions/{tx_id}")

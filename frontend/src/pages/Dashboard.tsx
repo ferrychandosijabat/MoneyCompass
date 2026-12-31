@@ -341,6 +341,8 @@ export const Dashboard: React.FC<Props> = ({
           emptyMessage={`Belum ada transaksi pada periode ${periodWindow.label}.`}
           onOpenTransaction={onOpenTransaction}
           onDeleteTransaction={handleDeleteTx}
+          onTransactionsChanged={() => loadAll()}
+          accountId={accountId}
         />
       </div>
 

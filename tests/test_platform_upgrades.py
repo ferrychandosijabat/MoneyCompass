@@ -1,0 +1,353 @@
+"""Tests for all 5 platform upgrades: warm Turso sync rev, invite codes & self-service profile,
+wallet-linked goal deposits, user-scoped bulk transaction mutations, and Indonesian bank/e-wallet parsers."""
+
+from __future__ import annotations
+
+import base64
+import json
+import sqlite3
+from pathlib import Path
+from typing import Any
+
+import httpx
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api import auth as auth_mod
+from app.api.main import app
+from app.cloud_sync import (
+    ensure_fresh_from_turso,
+    pull_from_turso,
+    reset_sync_state,
+    set_custom_transport,
+)
+from app.core.analytics import get_wallet_balances
+from app.database import fetch_transactions, init_db, insert_transactions, upsert_wallet
+from app.parsers.id_bank_statement_parsers import try_parse_indonesian_statement
+from app.parsers.pdf_parser import _dispatch_statement_text
+
+
+def _decode_arg(arg: dict[str, Any]) -> Any:
+    t = arg.get("type")
+    if t == "null":
+        return None
+    if t == "integer":
+        return int(arg["value"])
+    if t == "float":
+        return float(arg["value"])
+    if t == "blob":
+        return base64.b64decode(arg["base64"])
+    return arg.get("value")
+
+
+def _encode_cell(val: Any) -> dict[str, Any]:
+    if val is None:
+        return {"type": "null"}
+    if isinstance(val, int) and not isinstance(val, bool):
+        return {"type": "integer", "value": str(val)}
+    if isinstance(val, float):
+        return {"type": "float", "value": val}
+    if isinstance(val, (bytes, bytearray)):
+        return {"type": "blob", "base64": base64.b64encode(bytes(val)).decode("ascii")}
+    return {"type": "text", "value": str(val)}
+
+
+def _make_mock_turso(expected_token: str) -> tuple[httpx.MockTransport, sqlite3.Connection]:
+    cloud_conn = sqlite3.connect(":memory:", check_same_thread=False)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("authorization") == f"Bearer {expected_token}"
+        payload = json.loads(request.content.decode("utf-8"))
+        results: list[dict[str, Any]] = []
+        for req in payload.get("requests", []):
+            if req.get("type") == "close":
+                results.append({"type": "ok", "response": {"type": "close"}})
+                continue
+            stmt = req.get("stmt", {})
+            sql = str(stmt.get("sql", ""))
+            args = [_decode_arg(a) for a in stmt.get("args", [])]
+            try:
+                cur = cloud_conn.execute(sql, args)
+                cols = [{"name": d[0]} for d in (cur.description or [])]
+                rows = [[_encode_cell(v) for v in r] for r in cur.fetchall()] if cols else []
+                cloud_conn.commit()
+                results.append(
+                    {
+                        "type": "ok",
+                        "response": {
+                            "type": "execute",
+                            "result": {
+                                "cols": cols,
+                                "rows": rows,
+                                "affected_row_count": max(0, cur.rowcount),
+                            },
+                        },
+                    }
+                )
+            except Exception as exc:
+                results.append({"type": "error", "error": {"message": str(exc)}})
+        return httpx.Response(200, json={"results": results})
+
+    return httpx.MockTransport(handler), cloud_conn
+
+
+def test_warm_turso_instances_sync_via_remote_rev(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    transport, cloud_conn = _make_mock_turso("sync-rev-token")
+    set_custom_transport(transport)
+    reset_sync_state()
+    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://mc-warm-test.turso.io")
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "sync-rev-token")
+
+    try:
+        db_a = tmp_path / "warm_a.db"
+        db_b = tmp_path / "warm_b.db"
+        pull_from_turso(db_a)
+        pull_from_turso(db_b)
+
+        # Instance A writes a transaction -> bumps _mc_sync_meta rev in Turso
+        insert_transactions(
+            [
+                {
+                    "timestamp": "2026-12-31 09:00:00",
+                    "type": "Expense",
+                    "category": "Makan",
+                    "amount": 25000.0,
+                    "memo": "Dari A",
+                    "wallet_raw": "BCA",
+                }
+            ],
+            db_path=db_a,
+        )
+
+        # Instance B checks remote revision BEFORE writing its own transaction
+        fresh = ensure_fresh_from_turso(db_b, force_check=True)
+        assert fresh["enabled"] is True
+        assert fresh["action"] == "pulled"
+        assert len(fetch_transactions(db_path=db_b)) == 1
+
+        insert_transactions(
+            [
+                {
+                    "timestamp": "2026-12-31 10:00:00",
+                    "type": "Expense",
+                    "category": "Makan",
+                    "amount": 35000.0,
+                    "memo": "Dari B",
+                    "wallet_raw": "BCA",
+                }
+            ],
+            db_path=db_b,
+        )
+
+        # Instance A refreshes and must see BOTH transactions with distinct IDs
+        ensure_fresh_from_turso(db_a, force_check=True)
+        txs_a = fetch_transactions(db_path=db_a)
+        assert len(txs_a) == 2
+        assert {t["memo"] for t in txs_a} == {"Dari A", "Dari B"}
+        assert len({t["id"] for t in txs_a}) == 2
+    finally:
+        set_custom_transport(None)
+        reset_sync_state()
+        cloud_conn.close()
+
+
+def test_invite_code_and_self_service_profile_and_delete(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "invite_profile.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as admin_client:
+        assert admin_client.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        r_pol = admin_client.post(
+            "/api/auth/registration-policy",
+            json={"allow_register": True, "invite_code": "RAHASIA2027"},
+        )
+        assert r_pol.status_code == 200
+        assert r_pol.json()["invite_code_required"] is True
+        # Admin cannot delete self
+        assert admin_client.post("/api/auth/delete-self", json={"current_secret": "123456"}).status_code == 400
+
+    with TestClient(app) as anon:
+        st = anon.get("/api/auth/status").json()
+        assert st["invite_code_required"] is True
+        assert "invite_code" not in st
+        # Wrong invite code blocked
+        assert (
+            anon.post(
+                "/api/auth/register",
+                json={
+                    "username": "guest_a",
+                    "display_name": "Guest A",
+                    "mode": "pin",
+                    "secret": "445566",
+                    "invite_code": "SALAH",
+                },
+            ).status_code
+            == 403
+        )
+        # Valid invite code allowed
+        r_ok = anon.post(
+            "/api/auth/register",
+            json={
+                "username": "guest_a",
+                "display_name": "Guest A",
+                "mode": "pin",
+                "secret": "445566",
+                "invite_code": "RAHASIA2027",
+            },
+        )
+        assert r_ok.status_code == 200
+
+        # Self-service display name update
+        r_prof = anon.put("/api/auth/profile", json={"display_name": "Guest Updated"})
+        assert r_prof.status_code == 200
+        assert r_prof.json()["current_user"]["display_name"] == "Guest Updated"
+
+        # Wrong secret fails delete-self
+        assert anon.post("/api/auth/delete-self", json={"current_secret": "000000"}).status_code == 401
+        # Correct secret deletes own account and clears session
+        r_del = anon.post("/api/auth/delete-self", json={"current_secret": "445566"})
+        assert r_del.status_code == 200
+        assert r_del.json()["deleted"] is True
+        assert anon.get("/api/transactions").status_code == 401
+
+
+def test_wallet_linked_goal_deposit_and_bulk_transactions(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "goals_bulk.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    upsert_wallet("BCA", initial_balance=1000000.0, db_path=db_path)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+
+        # Wallet-linked goal deposit
+        g = client.post(
+            "/api/goals",
+            json={"name": "Dana Darurat", "target_amount": 1000000.0},
+        ).json()["item"]
+        r_contrib = client.post(
+            f"/api/goals/{g['id']}/contribute",
+            json={"amount": 250000.0, "wallet_name": "BCA", "record_transaction": True},
+        )
+        assert r_contrib.status_code == 200
+        assert r_contrib.json()["item"]["current_amount"] == 250000.0
+        assert r_contrib.json()["item"]["transaction_recorded"] is True
+
+        balances, _ = get_wallet_balances(db_path=db_path)
+        bca = next(b for b in balances if b["name"] == "BCA")
+        assert bca["balance"] == 750000.0
+
+        # Create 1 more expense and 1 transfer for bulk action test
+        client.post(
+            "/api/transactions",
+            json={
+                "timestamp": "2026-12-31 11:00:00",
+                "type": "Expense",
+                "category": "Others",
+                "amount": 15000.0,
+                "memo": "Kopi",
+                "wallet_raw": "BCA",
+            },
+        )
+        client.post(
+            "/api/transactions",
+            json={
+                "timestamp": "2026-12-31 12:00:00",
+                "type": "Transfer",
+                "category": "Transfer",
+                "amount": 50000.0,
+                "memo": "Pindah",
+                "wallet_raw": "BCA -> Cash",
+            },
+        )
+        all_txs = client.get("/api/transactions").json()["items"]
+        tx_ids = [t["id"] for t in all_txs]
+
+        # Bulk set_category skips Transfer safely
+        r_cat = client.post(
+            "/api/transactions/bulk",
+            json={"tx_ids": tx_ids, "action": "set_category", "category": "Makan"},
+        )
+        assert r_cat.status_code == 200
+        assert r_cat.json() == {"affected": 2, "skipped": 1}
+
+        # Bulk set_wallet moves non-Transfer rows to Cash
+        r_wal = client.post(
+            "/api/transactions/bulk",
+            json={"tx_ids": tx_ids, "action": "set_wallet", "wallet_raw": "Cash"},
+        )
+        assert r_wal.status_code == 200
+        assert r_wal.json() == {"affected": 2, "skipped": 1}
+
+    # Another user MUST NOT be able to bulk-delete admin's transaction IDs
+    with TestClient(app) as user2:
+        assert (
+            user2.post(
+                "/api/auth/register",
+                json={"username": "other_u", "display_name": "Other", "mode": "pin", "secret": "987654"},
+            ).status_code
+            == 200
+        )
+        r_sec = user2.post(
+            "/api/transactions/bulk",
+            json={"tx_ids": tx_ids, "action": "delete"},
+        )
+        assert r_sec.status_code == 200
+        assert r_sec.json()["affected"] == 0
+        assert r_sec.json()["skipped"] == len(tx_ids)
+
+    assert len(fetch_transactions(db_path=db_path)) == 3
+
+
+def test_expanded_indonesian_bank_and_ewallet_parsers() -> None:
+    samples = [
+        (
+            "BANK MANDIRI\nLivin' by Mandiri\n12/12/2026 Kopi Kenangan -25.000,00 DB\n13/12/2026 Gaji Bulanan 5.000.000,00 CR",
+            "Mandiri",
+            "Mandiri e-Statement",
+        ),
+        (
+            "BANK JAGO\nKantong Utama\n2026-12-10 Makan Siang -Rp 45.000\n2026-12-11 Transfer dari Teman +Rp 100.000",
+            "Bank Jago",
+            "Bank Jago e-Statement",
+        ),
+        (
+            "BANK RAKYAT INDONESIA\nBRImo\n14/12/2026 PLN Token 100.000 DB\n15/12/2026 Refund Belanja 20.000 CR",
+            "BRI",
+            "BRI e-Statement",
+        ),
+        (
+            "DOMPET ANAK BANGSA\nLaporan Transaksi GoPay\n16 Des 2026 GoFood Ayam -Rp 32.000\n17 Des 2026 Top Up GoPay +Rp 200.000",
+            "GoPay",
+            "GoPay Statement",
+        ),
+        (
+            "SHOPEEPAY\nAirPay International\n18/12/2026 14:20 Pembayaran QRIS Warung -Rp 18.000\n19/12/2026 09:00 Isi Saldo +Rp 150.000",
+            "ShopeePay",
+            "ShopeePay Statement",
+        ),
+    ]
+
+    for text, expected_wallet, expected_label in samples:
+        res = try_parse_indonesian_statement(text)
+        assert res is not None, f"Failed to detect {expected_label}"
+        rows, label = res
+        assert label == expected_label
+        assert len(rows) == 2
+        assert all(r["wallet_raw"] == expected_wallet for r in rows)
+        assert rows[0]["type"] == "Expense" and rows[0]["amount"] < 0
+        assert rows[1]["type"] == "Income" and rows[1]["amount"] > 0
+
+        dispatched_rows, dispatched_label = _dispatch_statement_text(text, [], "BCA")
+        assert dispatched_label == expected_label
+        assert len(dispatched_rows) == 2

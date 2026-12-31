@@ -2,18 +2,23 @@ import React, { useEffect, useState } from "react";
 import { CheckCircle2, Plus, Target, Trash2 } from "lucide-react";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { WalletPickerPage } from "../components/WalletPickerPage";
+import { WalletIcon } from "../components/WalletVisuals";
 import {
   contributeGoalApi,
   createGoalApi,
   deleteGoalApi,
   fetchGoals,
+  fetchWallets,
   formatIDR,
   GoalItem,
+  WalletBalance,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
 
 interface GoalsProps {
   accountId: number | null;
+  onTransactionRecorded?: () => void;
 }
 
 const CircularProgress: React.FC<{ pct: number; color: string }> = ({ pct, color }) => {
@@ -52,9 +57,10 @@ const CircularProgress: React.FC<{ pct: number; color: string }> = ({ pct, color
   );
 };
 
-export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
+export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }) => {
   const [filter, setFilter] = useState<"ONGOING" | "ACHIEVED">("ONGOING");
   const [goals, setGoals] = useState<GoalItem[]>([]);
+  const [wallets, setWallets] = useState<WalletBalance[]>([]);
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
   const [targetAmount, setTargetAmount] = useState("1000000");
@@ -63,6 +69,9 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
   const [color, setColor] = useState("#0F766E");
   const [currency, setCurrency] = useState("IDR");
   const [contribMap, setContribMap] = useState<Record<number, string>>({});
+  const [useWalletDeposit, setUseWalletDeposit] = useState<Record<number, boolean>>({});
+  const [depositWalletMap, setDepositWalletMap] = useState<Record<number, string>>({});
+  const [walletPickerGoalId, setWalletPickerGoalId] = useState<number | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [pendingDeleteGoalId, setPendingDeleteGoalId] = useState<number | null>(null);
@@ -80,6 +89,12 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filter, accountId]);
+
+  useEffect(() => {
+    fetchWallets(false, false, accountId)
+      .then((ws) => setWallets(ws.filter((w) => !w.is_archived)))
+      .catch(() => setWallets([]));
+  }, [accountId]);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,13 +128,27 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
   const handleContribute = async (goalId: number) => {
     const val = Number(contribMap[goalId] || 0);
     if (!val || val <= 0) return;
+    const recordTx = Boolean(useWalletDeposit[goalId]);
+    const chosenWallet = depositWalletMap[goalId] || wallets[0]?.name || "";
+    if (recordTx && !chosenWallet) {
+      notifyFeedback("error", "Pilih Dompet terlebih dahulu.");
+      return;
+    }
     setErr(null);
     try {
-      const updated = await contributeGoalApi(goalId, val);
+      const updated = await contributeGoalApi(goalId, val, {
+        wallet_name: recordTx ? chosenWallet : undefined,
+        record_transaction: recordTx,
+      });
       setContribMap((prev) => ({ ...prev, [goalId]: "" }));
+      if (updated.transaction_recorded) {
+        onTransactionRecorded?.();
+      }
       const okMsg =
         updated.status === "ACHIEVED"
           ? `Selamat! Goal "${updated.name}" tercapai.`
+          : updated.transaction_recorded
+          ? `Saldo goal "${updated.name}" bertambah ${formatIDR(val)} dari Dompet ${chosenWallet}.`
           : `Saldo goal "${updated.name}" bertambah ${formatIDR(val)}.`;
       setMsg(okMsg);
       notifyFeedback("success", okMsg);
@@ -149,6 +178,23 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
       notifyFeedback("error", eMsg);
     }
   };
+
+  if (walletPickerGoalId !== null) {
+    const selectedName = depositWalletMap[walletPickerGoalId] || wallets[0]?.name || "";
+    return (
+      <WalletPickerPage
+        title="Pilih Dompet Sumber Tabungan"
+        wallets={wallets}
+        selectedWallet={selectedName}
+        onSelect={(wName) => {
+          setDepositWalletMap((prev) => ({ ...prev, [walletPickerGoalId]: wName }));
+          setUseWalletDeposit((prev) => ({ ...prev, [walletPickerGoalId]: true }));
+          setWalletPickerGoalId(null);
+        }}
+        onBack={() => setWalletPickerGoalId(null)}
+      />
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -323,25 +369,65 @@ export const Goals: React.FC<GoalsProps> = ({ accountId }) => {
               </div>
 
               {g.status === "ONGOING" && (
-                <div className="flex gap-1.5">
-                  <input
-                    type="number"
-                    min="1"
-                    step="any"
-                    value={contribMap[g.id] || ""}
-                    onChange={(e) =>
-                      setContribMap((prev) => ({ ...prev, [g.id]: e.target.value }))
-                    }
-                    placeholder="Tambah tabungan (Rp)"
-                    className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => handleContribute(g.id)}
-                    className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
-                  >
-                    + Tabung
-                  </button>
+                <div className="space-y-2">
+                  <div className="flex gap-1.5">
+                    <input
+                      type="number"
+                      min="1"
+                      step="any"
+                      value={contribMap[g.id] || ""}
+                      onChange={(e) =>
+                        setContribMap((prev) => ({ ...prev, [g.id]: e.target.value }))
+                      }
+                      placeholder="Tambah tabungan (Rp)"
+                      className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => handleContribute(g.id)}
+                      className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
+                    >
+                      + Tabung
+                    </button>
+                  </div>
+                  {wallets.length > 0 && (() => {
+                    const linkOn = Boolean(useWalletDeposit[g.id]);
+                    const chosenName = depositWalletMap[g.id] || wallets[0].name;
+                    const chosenObj = wallets.find((w) => w.name === chosenName) || wallets[0];
+                    return (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                        <label className="inline-flex cursor-pointer items-center gap-1.5 font-medium text-slate-600">
+                          <input
+                            type="checkbox"
+                            checked={linkOn}
+                            onChange={(e) =>
+                              setUseWalletDeposit((prev) => ({
+                                ...prev,
+                                [g.id]: e.target.checked,
+                              }))
+                            }
+                            className="h-3.5 w-3.5 rounded border-slate-300 text-teal-700"
+                          />
+                          <span>Potong dari Dompet</span>
+                        </label>
+                        {linkOn && (
+                          <button
+                            type="button"
+                            onClick={() => setWalletPickerGoalId(g.id)}
+                            className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-slate-50 px-2.5 py-1 font-semibold text-slate-800 hover:bg-slate-100"
+                          >
+                            <span
+                              className="flex h-4 w-4 items-center justify-center rounded-full text-white"
+                              style={{ backgroundColor: chosenObj.color || "#0F766E" }}
+                            >
+                              <WalletIcon icon={chosenObj.icon || "wallet"} className="h-2.5 w-2.5" />
+                            </span>
+                            <span>{chosenObj.name}</span>
+                          </button>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </div>
               )}
             </div>
