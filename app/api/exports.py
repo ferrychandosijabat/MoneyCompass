@@ -8,6 +8,7 @@ from datetime import datetime
 from fastapi import APIRouter, File, HTTPException, Query, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 
+from app.api.auth import is_current_user_admin
 from app.core.export_service import (
     export_full_backup_zip,
     export_json_snapshot,
@@ -16,6 +17,8 @@ from app.core.export_service import (
     export_reference_csv,
     restore_json_snapshot,
 )
+
+MAX_RESTORE_JSON_BYTES = 25 * 1024 * 1024
 
 router = APIRouter(prefix="/api/exports", tags=["exports"])
 
@@ -77,6 +80,11 @@ def download_html(month: str | None = Query(default=None)) -> HTMLResponse:
 
 @router.get("/backup.zip")
 def download_backup_zip() -> Response:
+    if not is_current_user_admin():
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya admin utama yang dapat mengunduh full database backup (.zip). Gunakan JSON Snapshot atau CSV.",
+        )
     zip_bytes = export_full_backup_zip()
     filename = f"money_compass_backup_{datetime.now().strftime('%Y_%m_%d_%H_%M_%S')}.zip"
     return Response(
@@ -91,7 +99,12 @@ async def restore_snapshot(
     file: UploadFile = File(...),
     replace_all: bool = Query(default=False),
 ) -> dict[str, object]:
-    raw = await file.read()
+    raw = await file.read(MAX_RESTORE_JSON_BYTES + 1)
+    if len(raw) > MAX_RESTORE_JSON_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Ukuran file snapshot JSON melebihi batas maksimum (25 MB).",
+        )
     try:
         payload = json.loads(raw.decode("utf-8-sig"))
     except Exception as exc:

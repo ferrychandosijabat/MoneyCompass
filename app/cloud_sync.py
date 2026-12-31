@@ -18,10 +18,6 @@ from urllib.parse import urlparse
 import httpx
 
 SYNC_TABLES: tuple[str, ...] = (
-    "accounts",
-    "wallets",
-    "categories",
-    "subcategories",
     "users",
     "accounts",
     "wallets",
@@ -41,20 +37,17 @@ SYNC_TABLES: tuple[str, ...] = (
 )
 
 USER_DATA_CHECK_TABLES: tuple[str, ...] = (
+    "users",
     "accounts",
     "transactions",
     "wallets",
     "categories",
+    "subcategories",
+    "category_rules",
     "category_budgets",
     "recurring_bills",
     "debts",
     "goals",
-    "users",
-    "accounts",
-    "wallets",
-    "categories",
-    "subcategories",
-    "category_rules",
 )
 
 CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (

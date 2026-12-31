@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import os
 import secrets
 import time
@@ -15,6 +16,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.database import (
+    _resolve_db_path,
     create_user,
     delete_app_setting,
     delete_user_and_data,
@@ -32,9 +34,16 @@ from app.database import (
 COOKIE_NAME = "lokafin_token"
 MAX_FAILED_ATTEMPTS = 5
 RATE_LIMIT_WINDOW_SEC = 60.0
+MAX_USER_FAILED_ATTEMPTS = 8
+USER_RATE_LIMIT_WINDOW_SEC = 300.0
+MAX_REG_ATTEMPTS_PER_IP = 3
+REG_RATE_LIMIT_WINDOW_SEC = 600.0
 
 SETTING_AUTH_HASH = "auth_secret_hash"
 SETTING_AUTH_MODE = "auth_mode"  # "pin" | "password"
+SETTING_SESSION_HMAC_KEY = "session_hmac_key"
+SETTING_ALLOW_REGISTER = "allow_public_register"
+SETTING_RATE_LIMITS = "auth_rate_limits"
 
 _FAILED_ATTEMPTS: dict[str, list[float]] = defaultdict(list)
 
@@ -87,6 +96,10 @@ class AdminUpdateUserRequest(BaseModel):
     secret: str | None = None
 
 
+class RegistrationPolicyRequest(BaseModel):
+    allow_register: bool
+
+
 def _hash_secret(secret: str, salt: str | None = None) -> str:
     salt_hex = salt or secrets.token_hex(16)
     dk = hashlib.pbkdf2_hmac(
@@ -107,12 +120,42 @@ def _verify_hashed_secret(provided: str, stored: str) -> bool:
     return hmac.compare_digest(candidate, expected_dk)
 
 
+def _get_session_hmac_key() -> bytes:
+    env_secret = os.environ.get("SESSION_SECRET", "").strip()
+    if env_secret:
+        return env_secret.encode("utf-8")
+    db_key = get_app_setting(SETTING_SESSION_HMAC_KEY, "").strip()
+    if not db_key:
+        db_key = secrets.token_hex(32)
+        set_app_setting(SETTING_SESSION_HMAC_KEY, db_key)
+    return db_key.encode("utf-8")
+
+
 def _derive_session_cookie_value(secret_fingerprint: str) -> str:
     return hmac.new(
-        secret_fingerprint.encode("utf-8"),
-        b"locafin-session-v1",
+        _get_session_hmac_key(),
+        f"mc-session-v2:{secret_fingerprint}".encode("utf-8"),
         hashlib.sha256,
     ).hexdigest()
+
+
+def _is_https_request(request: Request | None) -> bool:
+    if request is None:
+        return False
+    if request.url.scheme == "https":
+        return True
+    proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+    return proto == "https"
+
+
+def is_public_register_allowed() -> bool:
+    return get_app_setting(SETTING_ALLOW_REGISTER, "1") != "0"
+
+
+def is_current_user_admin() -> bool:
+    uid = get_current_user_id()
+    u = get_user_by_id(uid)
+    return u is not None and str(u.get("role") or "user") == "admin"
 
 
 def get_configured_token() -> str:
@@ -147,14 +190,78 @@ def _is_multi_user_mode() -> bool:
 
 
 def reset_rate_limiter() -> None:
-    """Clear in-memory failed login attempts (useful in unit tests)."""
+    """Clear in-memory and DB-persisted failed login/registration attempts."""
     _FAILED_ATTEMPTS.clear()
+    try:
+        db_file = _resolve_db_path(None)
+        if db_file.exists():
+            delete_app_setting(SETTING_RATE_LIMITS)
+    except Exception:
+        pass
+
+
+def _load_rate_limits() -> dict[str, list[float]]:
+    raw = get_app_setting(SETTING_RATE_LIMITS, "").strip()
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+    except Exception:
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    out: dict[str, list[float]] = {}
+    for k, v in data.items():
+        if isinstance(v, list):
+            out[str(k)] = [float(ts) for ts in v if isinstance(ts, (int, float))]
+    return out
+
+
+def _save_rate_limits(data: dict[str, list[float]], now: float) -> None:
+    pruned: dict[str, list[float]] = {}
+    for k, vals in data.items():
+        kept = [ts for ts in vals if now - ts < REG_RATE_LIMIT_WINDOW_SEC]
+        if kept:
+            pruned[k] = kept
+    if pruned:
+        set_app_setting(SETTING_RATE_LIMITS, json.dumps(pruned))
+    else:
+        delete_app_setting(SETTING_RATE_LIMITS)
+
+
+def _is_bucket_limited(
+    limits: dict[str, list[float]], bucket: str, max_attempts: int, window_sec: float, now: float
+) -> bool:
+    recent = [ts for ts in limits.get(bucket, []) if now - ts < window_sec]
+    return len(recent) >= max_attempts
+
+
+def _record_rate_limit_hits(buckets: list[str], now: float) -> None:
+    limits = _load_rate_limits()
+    for b in buckets:
+        limits.setdefault(b, []).append(now)
+    _save_rate_limits(limits, now)
+
+
+def _clear_rate_limit_buckets_if_present(limits: dict[str, list[float]], buckets: list[str], now: float) -> None:
+    changed = False
+    for b in buckets:
+        if limits.pop(b, None) is not None:
+            changed = True
+    if changed:
+        _save_rate_limits(limits, now)
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
+    vercel_xff = request.headers.get("x-vercel-forwarded-for", "").strip()
+    if vercel_xff:
+        return vercel_xff.split(",")[-1].strip()
+    real_ip = request.headers.get("x-real-ip", "").strip()
+    if real_ip:
+        return real_ip
+    forwarded = request.headers.get("x-forwarded-for", "").strip()
     if forwarded:
-        return forwarded.split(",")[0].strip()
+        return forwarded.split(",")[-1].strip()
     return request.client.host if request.client else "unknown"
 
 
@@ -210,13 +317,19 @@ def is_token_valid(provided: str, expected: str) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), expected.encode("utf-8"))
 
 
-def _set_session_cookie(response: Response, secret_ref: str, user_id: int = 1) -> None:
+def _set_session_cookie(
+    response: Response,
+    secret_ref: str,
+    user_id: int = 1,
+    request: Request | None = None,
+) -> None:
     sig = _derive_session_cookie_value(secret_ref)
     val = sig if user_id == 1 else f"{user_id}:{sig}"
     response.set_cookie(
         key=COOKIE_NAME,
         value=val,
         httponly=True,
+        secure=_is_https_request(request),
         samesite="lax",
         path="/",
         max_age=60 * 60 * 24 * 30,
@@ -291,6 +404,7 @@ async def auth_middleware(
 def auth_status(request: Request) -> dict[str, Any]:
     state1 = _get_auth_state(1)
     multi = _is_multi_user_mode()
+    allow_reg = is_public_register_allowed()
     if state1["source"] == "none" and not multi:
         u1 = get_user_by_id(1)
         return {
@@ -299,6 +413,7 @@ def auth_status(request: Request) -> dict[str, Any]:
             "auth_mode": "none",
             "source": "none",
             "multi_user": False,
+            "allow_register": allow_reg,
             "current_user": {
                 "id": 1,
                 "username": u1["username"] if u1 else "admin",
@@ -315,6 +430,7 @@ def auth_status(request: Request) -> dict[str, Any]:
         "auth_mode": u_state["mode"],
         "source": u_state["source"],
         "multi_user": multi,
+        "allow_register": allow_reg,
         "current_user": (
             {
                 "id": int(cur_user["id"]),
@@ -343,11 +459,11 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
         }
 
     ip = _client_ip(request)
-    now = time.monotonic()
-    recent = [ts for ts in _FAILED_ATTEMPTS[ip] if now - ts < RATE_LIMIT_WINDOW_SEC]
-    _FAILED_ATTEMPTS[ip] = recent
+    ip_bucket = f"ip:{ip}"
+    now = time.time()
+    limits = _load_rate_limits()
 
-    if len(recent) >= MAX_FAILED_ATTEMPTS:
+    if _is_bucket_limited(limits, ip_bucket, MAX_FAILED_ATTEMPTS, RATE_LIMIT_WINDOW_SEC, now):
         return JSONResponse(  # type: ignore[return-value]
             status_code=429,
             content={"detail": "Terlalu banyak percobaan gagal. Coba lagi dalam 60 detik."},
@@ -357,23 +473,30 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
     if clean_username:
         u = get_user_by_username(clean_username)
         if u is None or not bool(u.get("is_active", 1)):
-            _FAILED_ATTEMPTS[ip].append(now)
+            _record_rate_limit_hits([ip_bucket], now)
             return JSONResponse(  # type: ignore[return-value]
                 status_code=401,
                 content={"detail": "Username atau PIN / Password salah."},
             )
         target_uid = int(u["id"])
 
+    user_bucket = f"user:{target_uid}"
+    if _is_bucket_limited(limits, user_bucket, MAX_USER_FAILED_ATTEMPTS, USER_RATE_LIMIT_WINDOW_SEC, now):
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=429,
+            content={"detail": "Akun terkunci sementara karena terlalu banyak percobaan gagal. Coba lagi dalam 5 menit."},
+        )
+
     target_state = _get_auth_state(target_uid)
     if not _verify_raw_secret((payload.token or "").strip(), target_state):
-        _FAILED_ATTEMPTS[ip].append(now)
+        _record_rate_limit_hits([ip_bucket, user_bucket], now)
         return JSONResponse(  # type: ignore[return-value]
             status_code=401,
             content={"detail": "Username atau PIN / Password salah."},
         )
 
-    _FAILED_ATTEMPTS[ip].clear()
-    _set_session_cookie(response, target_state["secret"], user_id=target_uid)
+    _clear_rate_limit_buckets_if_present(limits, [ip_bucket, user_bucket], now)
+    _set_session_cookie(response, target_state["secret"], user_id=target_uid, request=request)
     cur_user = get_user_by_id(target_uid)
     return {
         "auth_required": True,
@@ -381,6 +504,7 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
         "auth_mode": target_state["mode"],
         "source": target_state["source"],
         "multi_user": multi,
+        "allow_register": is_public_register_allowed(),
         "current_user": (
             {
                 "id": int(cur_user["id"]),
@@ -395,8 +519,23 @@ def auth_login(payload: LoginRequest, request: Request, response: Response) -> d
 
 
 @router.post("/register")
-def auth_register(payload: RegisterRequest, response: Response) -> dict[str, Any]:
+def auth_register(payload: RegisterRequest, request: Request, response: Response) -> dict[str, Any]:
     """Allow a new user to self-register into their own isolated empty workspace."""
+    if not is_public_register_allowed():
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=403,
+            content={"detail": "Pendaftaran akun baru mandiri sedang dinonaktifkan oleh admin."},
+        )
+    ip = _client_ip(request)
+    reg_bucket = f"reg:{ip}"
+    now = time.time()
+    limits = _load_rate_limits()
+    if _is_bucket_limited(limits, reg_bucket, MAX_REG_ATTEMPTS_PER_IP, REG_RATE_LIMIT_WINDOW_SEC, now):
+        return JSONResponse(  # type: ignore[return-value]
+            status_code=429,
+            content={"detail": "Terlalu banyak pendaftaran akun baru dari jaringan ini. Coba lagi nanti."},
+        )
+
     admin_state = _get_auth_state(1)
     if admin_state["source"] == "none":
         return JSONResponse(  # type: ignore[return-value]
@@ -423,14 +562,16 @@ def auth_register(payload: RegisterRequest, response: Response) -> dict[str, Any
     except ValueError as exc:
         return JSONResponse(status_code=400, content={"detail": str(exc)})  # type: ignore[return-value]
 
+    _record_rate_limit_hits([reg_bucket], now)
     new_uid = int(user["id"])
-    _set_session_cookie(response, hashed, user_id=new_uid)
+    _set_session_cookie(response, hashed, user_id=new_uid, request=request)
     return {
         "auth_required": True,
         "authenticated": True,
         "auth_mode": mode,
         "source": "account",
         "multi_user": _is_multi_user_mode(),
+        "allow_register": is_public_register_allowed(),
         "current_user": {
             "id": new_uid,
             "username": str(user["username"]),
@@ -453,7 +594,7 @@ def _validate_secret_format(mode: str, secret: str) -> str | None:
 
 
 @router.post("/setup")
-def auth_setup(payload: SetupLockRequest, response: Response) -> dict[str, Any]:
+def auth_setup(payload: SetupLockRequest, request: Request, response: Response) -> dict[str, Any]:
     """Enable or change active user's PIN (digits) or Password from the Account menu."""
     uid = get_current_user_id()
     mode = (payload.mode or "pin").strip().lower()
@@ -475,7 +616,7 @@ def auth_setup(payload: SetupLockRequest, response: Response) -> dict[str, Any]:
     if uid == 1:
         set_app_setting(SETTING_AUTH_HASH, hashed)
         set_app_setting(SETTING_AUTH_MODE, mode)
-    _set_session_cookie(response, hashed, user_id=uid)
+    _set_session_cookie(response, hashed, user_id=uid, request=request)
     return {
         "auth_required": True,
         "authenticated": True,
@@ -521,14 +662,21 @@ def auth_disable(payload: DisableLockRequest, response: Response) -> dict[str, A
 
 
 def _require_admin() -> JSONResponse | None:
-    uid = get_current_user_id()
-    u = get_user_by_id(uid)
-    if u is None or str(u.get("role") or "user") != "admin":
+    if not is_current_user_admin():
         return JSONResponse(
             status_code=403,
             content={"detail": "Hanya admin utama yang dapat mengelola daftar pengguna."},
         )
     return None
+
+
+@router.post("/registration-policy")
+def admin_set_registration_policy(payload: RegistrationPolicyRequest) -> dict[str, Any]:
+    denied = _require_admin()
+    if denied is not None:
+        return denied  # type: ignore[return-value]
+    set_app_setting(SETTING_ALLOW_REGISTER, "1" if payload.allow_register else "0")
+    return {"allow_register": bool(payload.allow_register)}
 
 
 @router.get("/users")

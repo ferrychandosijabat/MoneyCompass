@@ -30,7 +30,11 @@ interface HealthInfo {
   };
 }
 
-export const ExportBackup: React.FC = () => {
+interface ExportBackupProps {
+  isAdmin?: boolean;
+}
+
+export const ExportBackup: React.FC<ExportBackupProps> = ({ isAdmin = true }) => {
   const [monthKey, setMonthKey] = useState(currentMonthKey());
   const [wallet, setWallet] = useState("Semua");
   const [lanHint, setLanHint] = useState("http://<IP-LAPTOP>:8000");
@@ -168,7 +172,8 @@ export const ExportBackup: React.FC = () => {
         </div>
       </div>
 
-      {/* Cloud Sync & Security Status */}
+      {/* Cloud Sync & Security Status (Admin only) */}
+      {isAdmin && (
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -258,6 +263,7 @@ export const ExportBackup: React.FC = () => {
           </div>
         </div>
       </div>
+      )}
 
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
@@ -375,6 +381,7 @@ export const ExportBackup: React.FC = () => {
           </label>
         </div>
 
+        {isAdmin && (
         <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-2 text-amber-800">
             <Archive className="h-5 w-5" />
@@ -391,9 +398,11 @@ export const ExportBackup: React.FC = () => {
             Download Full Backup ZIP
           </button>
         </div>
+        )}
       </div>
 
-      {/* Multi-device Cloud + LAN / Tailscale access guide */}
+      {/* Multi-device Cloud + LAN / Tailscale access guide (Admin only) */}
+      {isAdmin && (
       <div className="rounded-xl border border-teal-200 bg-teal-50 p-5">
         <div className="flex items-center gap-2 text-teal-900">
           <Smartphone className="h-5 w-5" />
@@ -417,6 +426,7 @@ export const ExportBackup: React.FC = () => {
           </li>
         </ul>
       </div>
+      )}
 
       <ConfirmDialog
         open={pendingRestoreFile !== null}

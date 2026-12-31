@@ -8,6 +8,7 @@ from typing import Any
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 
+from app.api.auth import is_current_user_admin
 from app.core.deduplicator import annotate_staging_rows
 from app.database import DEFAULT_UPLOADS_DIR, insert_transactions
 from app.parsers.csv_handler import parse_csv_content, parse_csv_datetime
@@ -15,6 +16,19 @@ from app.parsers.ocr_engine import parse_receipt_image, parse_receipt_text
 from app.parsers.pdf_parser import parse_pdf_statement
 
 REFERENCE_CSV_PATH = Path("CSV_2026_12_18_09_00_15.csv")
+MAX_UPLOAD_FILE_BYTES = 15 * 1024 * 1024
+MAX_UPLOAD_FILES_COUNT = 20
+MAX_OCR_TEXT_CHARS = 200_000
+
+
+async def _read_bounded_upload(uf: UploadFile, max_bytes: int = MAX_UPLOAD_FILE_BYTES) -> bytes:
+    data = await uf.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise HTTPException(
+            status_code=413,
+            detail="Ukuran file melebihi batas maksimum (15 MB).",
+        )
+    return data
 
 router = APIRouter(prefix="/api/ingest", tags=["ingest"])
 
@@ -49,6 +63,8 @@ class OcrTextPayload(BaseModel):
 @router.post("/ocr-text")
 async def ingest_ocr_text(payload: OcrTextPayload) -> dict[str, Any]:
     """Parse browser-side OCR text into annotated staging rows (serverless/Vercel fallback)."""
+    if len(payload.raw_text or "") > MAX_OCR_TEXT_CHARS:
+        raise HTTPException(status_code=413, detail="Teks OCR terlalu panjang.")
     rows, ocr_info = parse_receipt_text(
         payload.raw_text,
         source_name=payload.filename or "mobile_receipt.jpg",
@@ -75,10 +91,10 @@ async def ingest_ocr_image(
     save_archive: bool = Form(default=False),
 ) -> dict[str, Any]:
     """Dedicated mobile camera/gallery OCR endpoint returning annotated staging rows."""
-    raw_bytes = await file.read()
+    raw_bytes = await _read_bounded_upload(file)
     filename = file.filename or "mobile_receipt.jpg"
 
-    if save_archive:
+    if save_archive and is_current_user_admin():
         DEFAULT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
         (DEFAULT_UPLOADS_DIR / Path(filename).name).write_bytes(raw_bytes)
 
@@ -110,15 +126,20 @@ async def ingest_multi_files(
     save_archive: bool = Form(default=False),
 ) -> dict[str, Any]:
     """Parse multiple CSV, PDF, or receipt image files into staging review rows."""
+    if len(files) > MAX_UPLOAD_FILES_COUNT:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Jumlah file melebihi batas maksimum ({MAX_UPLOAD_FILES_COUNT} file).",
+        )
     staged: list[dict[str, Any]] = []
     summaries: list[str] = []
 
     for uf in files:
-        raw_bytes = await uf.read()
+        raw_bytes = await _read_bounded_upload(uf)
         filename = uf.filename or "upload"
         ext = Path(filename).suffix.lower()
 
-        if save_archive:
+        if save_archive and is_current_user_admin():
             DEFAULT_UPLOADS_DIR.mkdir(parents=True, exist_ok=True)
             (DEFAULT_UPLOADS_DIR / Path(filename).name).write_bytes(raw_bytes)
 
@@ -161,6 +182,11 @@ async def ingest_multi_files(
 @router.post("/reference")
 def load_reference_csv_to_staging() -> dict[str, Any]:
     """Convenience endpoint to load CSV_2026_12_18_09_00_15.csv into staging."""
+    if not is_current_user_admin():
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya admin utama yang dapat memuat CSV referensi server.",
+        )
     if not REFERENCE_CSV_PATH.exists():
         raise HTTPException(status_code=404, detail="Reference CSV not found in workspace.")
     rows = parse_csv_content(

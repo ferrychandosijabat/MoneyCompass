@@ -31,6 +31,7 @@ export interface AuthState {
   auth_mode: "none" | "pin" | "password" | "env";
   source: "none" | "account" | "env";
   multi_user?: boolean;
+  allow_register?: boolean;
   current_user?: AuthUserSummary | null;
 }
 
@@ -465,6 +466,53 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
                 Setiap pengguna memiliki dompet, transaksi, anggaran, tagihan, dan hutang sendiri.
               </p>
             </div>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs">
+            <div>
+              <div className="font-bold text-slate-900">Pendaftaran Akun Baru Mandiri</div>
+              <div className="text-[11px] text-slate-500">
+                Status:{" "}
+                <strong className={authState.allow_register !== false ? "text-emerald-700" : "text-amber-700"}>
+                  {authState.allow_register !== false ? "Aktif" : "Nonaktif"}
+                </strong>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={userBusy}
+              onClick={async () => {
+                const nextAllow = authState.allow_register === false;
+                setUserBusy(true);
+                setError(null);
+                try {
+                  await apiFetch("/api/auth/registration-policy", {
+                    method: "POST",
+                    body: JSON.stringify({ allow_register: nextAllow }),
+                  });
+                  await onAuthChange();
+                  notifyFeedback(
+                    "success",
+                    nextAllow
+                      ? "Pendaftaran akun baru mandiri diaktifkan."
+                      : "Pendaftaran akun baru mandiri dinonaktifkan."
+                  );
+                } catch (e) {
+                  const msg = e instanceof Error ? e.message : "Gagal mengubah kebijakan pendaftaran.";
+                  setError(msg);
+                  notifyFeedback("error", msg);
+                } finally {
+                  setUserBusy(false);
+                }
+              }}
+              className={`rounded-lg border px-3 py-1.5 text-[11px] font-semibold transition-colors disabled:opacity-60 ${
+                authState.allow_register !== false
+                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+                  : "border-teal-700 bg-teal-700 text-white hover:bg-teal-800"
+              }`}
+            >
+              {authState.allow_register !== false ? "Nonaktifkan" : "Aktifkan"}
+            </button>
           </div>
 
           <form onSubmit={handleCreateUser} className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">

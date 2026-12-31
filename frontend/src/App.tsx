@@ -264,6 +264,7 @@ function AppShell() {
     auth_mode: "none",
     source: "none",
     multi_user: false,
+    allow_register: true,
     current_user: null,
   });
   const authRequired = authState.auth_required;
@@ -291,6 +292,7 @@ function AppShell() {
         auth_mode: (st.auth_mode as AuthState["auth_mode"]) || "none",
         source: (st.source as AuthState["source"]) || "none",
         multi_user: Boolean(st.multi_user),
+        allow_register: st.allow_register !== false,
         current_user: st.current_user ?? null,
       });
       setIsOnline(true);
@@ -453,6 +455,7 @@ function AppShell() {
   };
 
   if (authRequired && !authenticated) {
+    const canSelfRegister = authState.allow_register !== false;
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-100 p-4">
         <div className="w-full max-w-sm space-y-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-md">
@@ -475,36 +478,38 @@ function AppShell() {
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("login");
-                setAuthErr(null);
-              }}
-              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-                authTab === "login"
-                  ? "bg-teal-700 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Masuk
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setAuthTab("register");
-                setAuthErr(null);
-              }}
-              className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
-                authTab === "register"
-                  ? "bg-teal-700 text-white shadow-sm"
-                  : "text-slate-600 hover:text-slate-900"
-              }`}
-            >
-              Daftar Akun Baru
-            </button>
-          </div>
+          {canSelfRegister && (
+            <div className="grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("login");
+                  setAuthErr(null);
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                  authTab === "login"
+                    ? "bg-teal-700 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Masuk
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAuthTab("register");
+                  setAuthErr(null);
+                }}
+                className={`rounded-lg py-2 text-xs font-semibold transition-colors ${
+                  authTab === "register"
+                    ? "bg-teal-700 text-white shadow-sm"
+                    : "text-slate-600 hover:text-slate-900"
+                }`}
+              >
+                Daftar Akun Baru
+              </button>
+            </div>
+          )}
 
           {authErr && (
             <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
@@ -512,7 +517,7 @@ function AppShell() {
             </div>
           )}
 
-          {authTab === "login" ? (
+          {!canSelfRegister || authTab === "login" ? (
             <form onSubmit={handleLogin} className="space-y-3.5">
               <p className="text-sm text-slate-600">
                 {authState.multi_user
@@ -958,7 +963,11 @@ function AppShell() {
         )}
         {tab === "insights" && <InsightsHub />}
         {tab === "import" && <StagingImport />}
-        {tab === "export" && <ExportBackup />}
+        {tab === "export" && (
+          <ExportBackup
+            isAdmin={!authState.multi_user || authState.current_user?.role === "admin"}
+          />
+        )}
         {tab === "settings" && (
           <SettingsHub
             accounts={accounts}

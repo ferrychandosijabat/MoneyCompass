@@ -48,7 +48,13 @@ DEFAULT_PREFERENCES: dict[str, str] = {
     "currency_format": "Rp 1.000.000",
 }
 
-_SENSITIVE_SETTING_KEYS = {"auth_secret_hash", "auth_mode"}
+_SENSITIVE_SETTING_KEYS = {
+    "auth_secret_hash",
+    "auth_mode",
+    "session_hmac_key",
+    "allow_public_register",
+    "auth_rate_limits",
+}
 
 
 def to_decimal(val: Any) -> Decimal:

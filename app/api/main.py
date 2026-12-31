@@ -73,13 +73,51 @@ async def serverless_bootstrap_middleware(request: Request, call_next):
         _ensure_bootstrapped()
     return await call_next(request)
 
+def _build_allowed_origins() -> list[str]:
+    origins = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8000",
+        "http://127.0.0.1:8000",
+    ]
+    for env_name in ("VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+        raw = os.environ.get(env_name, "").strip().rstrip("/")
+        if raw:
+            if not raw.startswith(("http://", "https://")):
+                raw = f"https://{raw}"
+            if raw not in origins:
+                origins.append(raw)
+    extra = os.environ.get("CORS_ALLOWED_ORIGINS", "")
+    for item in extra.split(","):
+        cleaned = item.strip().rstrip("/")
+        if cleaned and cleaned not in origins:
+            origins.append(cleaned)
+    return origins
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"https?://.*",
+    allow_origins=_build_allowed_origins(),
     allow_credentials=True,
-    allow_methods=["*"],
+    allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.middleware("http")
+async def security_headers_middleware(request: Request, call_next):
+    response = await call_next(request)
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    response.headers.setdefault(
+        "Permissions-Policy", "geolocation=(), microphone=(), camera=(self)"
+    )
+    if request.url.path.startswith("/api/") and "cache-control" not in response.headers:
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 app.middleware("http")(auth.auth_middleware)
 
 app.include_router(auth.router)
@@ -108,6 +146,11 @@ def health_check() -> dict[str, object]:
 
 @app.post("/api/cloud/sync", tags=["system"])
 def trigger_cloud_sync(mode: str = "pull") -> dict[str, object]:
+    if not auth.is_current_user_admin():
+        raise HTTPException(
+            status_code=403,
+            detail="Hanya admin utama yang dapat menjalankan sinkronisasi cloud manual.",
+        )
     if not is_turso_configured():
         return {
             "enabled": False,
