@@ -21,7 +21,9 @@ Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan reposito
 4. **Transfer Isolation**: `Transfer` hanya mengubah saldo `source_wallet` (−) dan `target_wallet` (+). Jangan pernah memasukkannya ke total `Expense`, `Income`, atau realisasi `Budgets`. Tolak self-transfer (`A -> A`).
 5. **Decimal & Idempotency**: Gunakan helper `Decimal` (`to_decimal`, `round_money`) untuk kalkulasi uang/rollover, dan pertahankan dukungan header `Idempotency-Key` pada `POST /api/transactions`, `POST /api/debts/{id}/payments`, dan `POST /api/bills/{id}/pay`.
 6. **Budget Threshold**: Status `100%` persis adalah **`NEAR LIMIT`** (bukan `OVER BUDGET`). `OVER BUDGET` hanya jika `spent > effective_limit`.
-7. **Single Source of Truth (Wajib Ekstrak Komponen/Utilitas Bersama)**: Jika suatu fitur, tampilan UI, atau logika digunakan di **lebih dari satu lokasi**, **wajib** dijadikan komponen bersama di `frontend/src/components/` (mis. `DailyTransactionList`, `TransactionHistoryFilterBar`, `PeriodFilterBar`, `WalletPickerPage`, `CategoryPickerPage`, `BottomSheet`, `ConfirmDialog`, `ImageLightbox`, `FeedbackHost`) atau utilitas bersama di `frontend/src/lib/` / `app/core/`. Jangan pernah menduplikasi logika yang sama di beberapa halaman agar perubahan cukup dilakukan di satu tempat.
+7. **Single Source of Truth (Wajib Ekstrak Komponen/Utilitas Bersama)**: Jika suatu fitur, tampilan UI, atau logika digunakan di **lebih dari satu lokasi**, **wajib** dijadikan komponen bersama di `frontend/src/components/` (mis. `DailyTransactionList`, `TransactionHistoryFilterBar`, `PeriodFilterBar`, `WalletPickerPage`, `CategoryPickerPage`, `OptionSelect`, `ReorderListSheet`, `BottomSheet`, `ConfirmDialog`, `ImageLightbox`, `FeedbackHost`) atau utilitas bersama di `frontend/src/lib/` / `app/core/`. Jangan gunakan `<select>` atau `window.confirm`/`window.alert` bawaan HP; pakai `OptionSelect` dan `ConfirmDialog` / `requestConfirm`.
+8. **Multi-User Isolation**: Semua query data di `app/database.py` dan `app/core/*.py` wajib di-scope dengan `get_current_user_id()` (`ContextVar`, default `1`), yang di-bind oleh `auth_middleware` dari cookie `HttpOnly`. Data lama & default test berada di `user_id = 1`.
+9. **Istilah UI Konsisten**: Gunakan `Dompet` (bukan `Wallet`) dan `Download` (bukan `Unduh`) secara seragam di seluruh antarmuka.
 
 ## Architecture Map
 
@@ -29,16 +31,16 @@ Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan reposito
 - **FastAPI Routers:** `app/api/{auth,transactions,budgets,bills,debts,quarantine,ingest,exports}.py`
 - **Core Services:** `app/core/{analytics,budgets_service,bills_service,debts_service,quarantine_service,categorizer,deduplicator,export_service}.py`
 - **Parsers:** `app/parsers/{csv_handler,ocr_engine,pdf_parser,bca_statement_parser,seabank_statement_parser,bni_statement_parser,receipt_regex}.py`
-- **Database & Sync:** `app/database.py` (WAL, `busy_timeout=5000`, `user_version=4`, pre-migration `.db` backup, `accounts`, `goals`, `subcategories`, `app_settings`) & `app/cloud_sync.py` (Turso HRANA v2 `/v2/pipeline` dengan `_HYDRATING` guard + `_ensure_remote_turso_schema()` auto `ALTER TABLE`)
+- **Database & Sync:** `app/database.py` (WAL, `busy_timeout=5000`, `user_version=5`, pre-migration `.db` backup, `users`, `user_id` isolation, `accounts`, `goals`, `subcategories`, `app_settings`) & `app/cloud_sync.py` (Turso HRANA v2 `/v2/pipeline` dengan `_HYDRATING` guard + `_ensure_remote_turso_schema()` auto `ALTER TABLE` & v5 `UNIQUE` rebuild)
 - **Frontend PWA:** `frontend/src/` (React 18 + Vite 6 + Tailwind + Recharts + `lucide-react`)
-  - Branding & Icon: **`Money Compass`** dengan ikon kompas emas/teal dari `App Icon.png` (`/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/apple-touch-icon.png`, `theme_color: #0F766E` / splash `#0F172A`).
-  - **Prioritas Utama (Dark Mode & Mobile View):** Selalu prioritaskan tampilan **Dark Mode** dan **Mobile View** (Poco F4 / PWA). Gunakan komponen bersama untuk toast (`FeedbackHost`, **solid/tidak transparan**, bedakan hijau sukses & merah error), dialog konfirmasi hapus (`ConfirmDialog`), dan bottom sheet (`BottomSheet` dengan handle geser ke bawah `< 50%` untuk menutup).
-  - Lock screen: hanya brand `Money Compass`, ikon, theme toggle, pesan singkat, input password/PIN, dan tombol `Masuk`.
-  - Navigasi & Back HP: `navigateTab` di `App.tsx` menutup `txView`/overlay; `popstate` + event `mc-back` membuat tombol Back/gesture HP mundur ke halaman sebelumnya tanpa keluar aplikasi. Tombol `+` di bottom nav membuka pilihan **Tambah Cepat** (`QuickEntrySheet`) dan **Tambah Manual** (`TransactionPage`).
-  - Shared Transaction UI: `DailyTransactionList.tsx` dipakai bersama di `Dashboard.tsx` & `CategoriesWallets.tsx`; klik transaksi di Dashboard, Calendar, Wallet, maupun Kategori selalu membuka `TransactionPage.tsx` (`detail`, `edit`, `duplicate`, `create` dengan 2 picker Tanggal & Waktu serta sub-halaman `Select wallet` / `Select Category` yang mendukung `+ Tambah` langsung).
-  - Wallet & Category Pages: tambah/edit dompet & kategori membuka halaman penuh (bukan inline); klik dompet membuka halaman detail dengan switcher, **Adjust Balance**, statistik Masuk/Keluar/Transfer, ringkasan kategori, dan **Lihat Semua**; kategori mendukung CRUD subkategori.
-  - Drafts: `useFormDraft.ts` (scoped `localStorage`) + konfirmasi buang perubahan saat batal.
-  - Offline: `offlineQueue.ts` + `frontend/public/sw.js` (network-first HTML, stale-while-revalidate aset statis, bypass `/api/*`).
+  - Branding & Icon: **`Money Compass`** dengan ikon kompas emas/teal (`/icons/icon-192.png`, `/icons/icon-512.png`, `/icons/apple-touch-icon.png`, `theme_color: #0F172A`, dukungan **Android & iOS Safari PWA** dengan `viewport-fit=cover` dan `safe-area-inset-bottom`).
+  - **Prioritas Utama (Dark Mode & Mobile View):** Selalu prioritaskan tampilan **Dark Mode** dan **Mobile View** (PWA Android/iOS). Gunakan komponen bersama untuk toast (`FeedbackHost`, **solid/tidak transparan**, bedakan hijau sukses & merah error), dialog konfirmasi (`ConfirmDialog` / `requestConfirm`), dropdown (`OptionSelect`), reorder (`ReorderListSheet`), dan bottom sheet (`BottomSheet` dengan handle geser ke bawah `< 50%` untuk menutup).
+  - Lock screen & Multi-User: `Account.tsx` mendukung setup PIN/password pribadi + manajemen pengguna admin-only (`/api/auth/users`); saat multi-user aktif, login meminta `username` + PIN/password.
+  - Navigasi & Back HP: `tabHistoryRef` + `navigateTab` di `App.tsx` menyimpan riwayat tab; `popstate` + event `mc-back` memundurkan sub-halaman/tab bertahap, dan di root `Transaction` menampilkan toast double-back untuk keluar. Tombol `+` di bottom nav membuka **Tambah Cepat** (`QuickEntrySheet`) dan **Tambah Manual** (`TransactionPage`).
+  - Shared Transaction UI: `DailyTransactionList.tsx` dipakai bersama di `Dashboard.tsx`, `CategoriesWallets.tsx`, & `CategoriesDashboard.tsx`; warna ikon transaksi memakai warna **kategori** untuk `Expense`/`Income` dan warna **dompet** untuk `Transfer`. Klik transaksi di mana pun membuka `TransactionPage.tsx`.
+  - Debts & Cicilan: `Debts.tsx` memakai halaman penuh (`list`, `add`/`edit`, `detail` + `Tambah Pokok`, `repay`), mendukung `installment_months` dengan pembagian sisa ke bulan awal dan opsi bayar **1 Bulan** atau **Sekaligus**.
+  - Drafts: `useFormDraft.ts` (`mc_draft_*` di `localStorage`) + konfirmasi `ConfirmDialog` saat batal.
+  - Offline: `offlineQueue.ts` (`mc_offline_queue`) + `frontend/public/sw.js` (network-first HTML, stale-while-revalidate aset statis, bypass `/api/*`).
 
 ## Known Vercel & Serverless Gotchas
 
@@ -65,7 +67,7 @@ Sebelum commit perubahan:
    ```powershell
    .\.venv\Scripts\python.exe -m pytest -q
    ```
-   (Target: semua test lulus — saat ini **61 passed**.)
+   (Target: semua test lulus — saat ini **64 passed**.)
 2. **Frontend (jika mengubah `frontend/`):**
    ```powershell
    Push-Location frontend; npm run build; Pop-Location

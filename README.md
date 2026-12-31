@@ -27,15 +27,16 @@ Money Compass berjalan dalam dua mode fleksibel dengan basis kode yang sama:
 - **Filter Periode Fleksibel**: stepper periode (`< >`) + 1 tombol pemilih mode (`Daily`, `Weekly`, `Monthly`, `Quarterly`, `Yearly`, `All`, dan `Custom` Start–End date).
 - **Daftar Transaksi Harian Bersama (`DailyTransactionList`)**: dikelompokkan per tanggal dengan badge tanggal menonjol dan latar header kontras; dipakai konsisten di Dashboard dan Wallet.
 - **Menu Tombol `+` di Navigation Bar**: klik `+` menampilkan pilihan **Tambah Cepat** (`QuickEntrySheet` 1 tangan dengan chip nominal `15rb`, `25rb`, `50rb`, `100rb` & parser natural seperti `"kopi 24rb gopay"`) dan **Tambah Manual** (`TransactionPage`).
-- **Halaman Detail, Tambah, Edit & Duplikat Transaksi (`TransactionPage`)**: klik transaksi dari Dashboard, Calendar, Wallet, maupun Kategori selalu membuka halaman detail transaksi dengan tombol **Duplikat**, **Edit**, **Hapus** (konfirmasi), dan **Kembali**. Form memakai 2 picker terpisah (**Tanggal** & **Waktu**) serta layar pemilih khusus **Select wallet** dan **Select Category** (tab `INCOME`/`EXPENSE`, pencarian, subkategori, serta tombol **+ Tambah** dompet/kategori/subkategori langsung).
-- **Navigasi & Back Button HP**: tombol/gesture Back di HP mundur ke halaman/view sebelumnya (bukan keluar aplikasi), dan klik tab `Transaction` selalu kembali ke Dashboard.
+- **Halaman Detail, Tambah, Edit & Duplikat Transaksi (`TransactionPage`)**: klik transaksi dari Dashboard, Calendar, Dompet, maupun Kategori selalu membuka halaman detail transaksi dengan tombol **Duplikat**, **Edit**, **Hapus** (konfirmasi), dan **Kembali**. Form memakai 2 picker terpisah (**Tanggal** & **Waktu**) serta layar pemilih khusus **Pilih Dompet** dan **Pilih Kategori** (tab `INCOME`/`EXPENSE`, pencarian, subkategori, serta tombol **+ Tambah** dompet/kategori/subkategori langsung).
+- **Navigasi & Back Button HP**: tombol/gesture Back di HP mundur bertahap ke halaman/view sebelumnya sesuai riwayat navigasi, dan di halaman utama `Transaction` menampilkan toast *"Tekan kembali sekali lagi untuk keluar aplikasi"*.
 - **Offline Queue** otomatis menyimpan mutasi saat jaringan terputus dan mengirim ulang dengan `Idempotency-Key` saat koneksi kembali.
-- **Mode Gelap / Terang** (default terang), **Multi-Akun**, dan **Mode Review**.
+- **Multi-User (Data Terpisah per Orang)**: admin utama dapat menambahkan pengguna baru dari menu **Akun** (`username` + `PIN`/`Password`); setiap pengguna memiliki dompet, transaksi, anggaran, tagihan, hutang, goals, dan preferensi yang terisolasi penuh.
+- **Mode Gelap / Terang**, **Multi-Akun**, **iOS & Android PWA** (`viewport-fit=cover`, `apple-touch-icon`, safe-area bottom nav), dan **Mode Review**.
 
 ### 2. Dompet & Kategori Kustom
-- **Dashboard Dompet (`CategoriesWallets`)**: tambah/edit dompet membuka halaman baru penuh. Klik kartu dompet membuka halaman **Detail Dompet** berisi ikon, dropdown ganti dompet, tombol **Adjust Balance** (otomatis mencatat transaksi `Adjustment` sebesar selisih), jumlah transaksi (`Masuk`, `Keluar`, `Transfer`), ringkasan kategori, dan tombol **Lihat Semua** (tampilan ala Dashboard khusus untuk dompet tersebut).
-- **Dashboard Kategori (`CategoriesDashboard`)**: tambah/edit kategori membuka halaman baru penuh lengkap dengan pengelolaan **subkategori** (mis. `Makan` → `Jajan`, `Online Food`, `Lauk Pauk`), proporsi pengeluaran, aturan auto-categorization, dan daftar transaksi yang dapat diklik ke detailnya.
-- Kustomisasi **warna** (palet 28 warna + input kode Hex `#RRGGBB` / `#RGB`) dan **ikon** (12 ikon dompet, 58 ikon kategori).
+- **Dashboard Dompet (`CategoriesWallets`)**: tambah/edit/atur urutan (`Atur Urutan`) dompet membuka halaman/sheet khusus. Klik kartu dompet membuka halaman **Detail Dompet** berisi ikon, pemilih ganti dompet, tombol **Adjust Balance** (otomatis mencatat transaksi `Adjustment` sebesar selisih), jumlah transaksi (`Masuk`, `Keluar`, `Transfer`), ringkasan kategori, dan tombol **Lihat Semua** (tampilan ala Dashboard khusus untuk dompet tersebut).
+- **Dashboard Kategori (`CategoriesDashboard`)**: daftar kategori ringkas dengan fitur **Atur Urutan**, tambah/edit kategori halaman penuh, pengelolaan **subkategori** (mis. `Makan` → `Jajan`, `Online Food`, `Lauk Pauk`), dan aturan auto-categorization; klik kartu kategori membuka detail ringkasan dompet & transaksi.
+- Kustomisasi **warna** (palet 28 warna + input kode Hex `#RRGGBB` / `#RGB`) dan **ikon** (**20 ikon dompet**, **80 ikon kategori**).
 
 ### 3. Anggaran Bulanan (`Budgets`)
 - Batas anggaran per `Category` per bulan (`YYYY-MM`), dihitung hanya dari transaksi `Expense` (mengecualikan `Transfer`).
@@ -47,9 +48,10 @@ Money Compass berjalan dalam dua mode fleksibel dengan basis kode yang sama:
 - Status: `OVERDUE`, `DUE TODAY`, `UPCOMING`, `SCHEDULED`.
 - Aksi **Catat & Bayar Sekarang**: membuat transaksi `Expense` dan memajukan `next_due_date` secara atomik (mendukung `Idempotency-Key`).
 
-### 5. Hutang, Piutang & Talangan (`Debts`)
-- Mendukung `DEBT_OWED` (hutang/cicilan) dan `RECEIVABLE` (piutang/dana talangan seperti `Uang Testing`).
-- Riwayat pembayaran (`debt_payments`), progress bar pelunasan, status `ACTIVE` / `PARTIAL` / `PAID`.
+### 5. Hutang, Piutang, Cicilan & Talangan (`Debts`)
+- Tampilan halaman penuh (*full-page*) untuk **Daftar Debt**, **Tambah/Edit Debt**, **Detail Debt** (riwayat pembayaran + **Tambah Pokok**), dan **Bayar / Cicil**.
+- Mendukung `DEBT_OWED` (Saya Pinjam / hutang & cicilan) dan `RECEIVABLE` (Saya Pinjamkan / piutang & dana talangan seperti `Uang Testing`), termasuk titik warna penanda & opsi `Tanpa Dompet`.
+- **Tenor Cicilan (Bulan)**: membagi nominal pokok per bulan secara otomatis; jika tidak habis terbagi, sisa pembagian ditambahkan ke bulan-bulan awal (mis. `8.000` ÷ `6` bln → `1.334, 1.334, 1.333, 1.333, 1.333, 1.333`). Saat bayar tersedia pilihan cepat **1 Bulan** atau **Bayar Sekaligus**.
 - Opsi menghubungkan pembayaran ke `transactions` tanpa menggandakan saldo, serta *unlink/recalc* otomatis jika transaksi terkait diubah/dihapus.
 
 ### 6. Insights & Karantina Impulsif (`Insights`)
@@ -92,11 +94,11 @@ Header wajib: `Date,Type,Category,Amount,Currency,Memo,Wallet`
 ## Tech Stack
 
 - **Backend:** Python 3.11+, FastAPI, Uvicorn, Pydantic, `httpx`
-- **Database:** SQLite (`PRAGMA journal_mode=WAL; busy_timeout=5000;`, migrasi `user_version = 3`), opsional **Turso (libSQL)** lewat HRANA v2 HTTP pipeline (`/v2/pipeline`)
+- **Database:** SQLite (`PRAGMA journal_mode=WAL; busy_timeout=5000;`, migrasi `user_version = 5` dengan isolasi multi-user), opsional **Turso (libSQL)** lewat HRANA v2 HTTP pipeline (`/v2/pipeline`)
 - **Parsing & OCR:** `pdfplumber`, `pypdf`, `rapidfuzz`, `pandas`, `openpyxl`, `Pillow`, `opencv-python-headless`, `rapidocr-onnxruntime`
 - **Frontend:** React 18, TypeScript, Vite 6, Tailwind CSS, Recharts, `lucide-react`
-- **PWA:** `manifest.json` (`display: standalone`), Service Worker (`sw.js` — network-first untuk HTML, stale-while-revalidate untuk aset statis, tanpa cache `/api/*`)
-- **Testing:** `pytest` (**61 automated tests**)
+- **PWA:** `manifest.json` (`display: standalone`, `scope: /`), dukungan **Android & iOS Safari** (`viewport-fit=cover`, `apple-touch-icon`, safe-area bottom nav), Service Worker (`sw.js` — network-first untuk HTML, stale-while-revalidate untuk aset statis, tanpa cache `/api/*`)
+- **Testing:** `pytest` (**64 automated tests**)
 
 ---
 
@@ -164,7 +166,7 @@ Semua endpoint di bawah `/api/*` dilindungi autentikasi bila `LOKAFIN_AUTH_TOKEN
 | Prefix | Fungsi Utama |
 | :--- | :--- |
 | `/api/health` | Status server, SQLite pragma (`wal`, `busy_timeout`), dan status `cloud_sync` Turso |
-| `/api/auth/*` | Cek status sesi, login (tukar token → `HttpOnly` cookie, rate limit 5x/60s), logout |
+| `/api/auth/*` | Cek status sesi, login (`username` + token/PIN → `HttpOnly` cookie, rate limit 5x/60s), setup/disable kunci, serta manajemen user admin (`/api/auth/users`) |
 | `/api/dashboard` | Ringkasan arus kas, saldo dompet, grafik, anggaran, tagihan mendatang, hutang |
 | `/api/transactions` | CRUD transaksi (mendukung header `Idempotency-Key` pada `POST`) |
 | `/api/wallets` | CRUD dompet, warna, ikon, saldo awal, dan transaksi per dompet |
@@ -179,16 +181,17 @@ Semua endpoint di bawah `/api/*` dilindungi autentikasi bila `LOKAFIN_AUTH_TOKEN
 
 ---
 
-## Pembaruan Money Compass (Multi-Account, Goals, Calendar & Statistic)
-- **Skema SQLite `user_version = 4`** (migrasi inkremental + auto backup `.db` + auto `ALTER TABLE` pada Turso Cloud):
-  - `accounts` (default `Ferry`, dukungan CRUD & reorder multi-akun).
+## Pembaruan Money Compass (Multi-User, Multi-Account, Goals, Calendar & Statistic)
+- **Skema SQLite `user_version = 5`** (migrasi inkremental + auto backup `.db` + auto rebuild constraint & `ALTER TABLE` pada Turso Cloud):
+  - `users` (isolasi penuh per pengguna dengan `user_id` di seluruh tabel data; admin utama `id=1` mengelola daftar pengguna dari menu **Akun**).
+  - `accounts` (default `Ferry`, dukungan CRUD & reorder multi-akun per user).
   - `goals` (`ONGOING` / `ACHIEVED`, target nominal, tanggal, warna, progress lingkaran & auto-achieved).
   - `subcategories` (subkategori per kategori induk).
-  - `app_settings` (PIN/password opsional + preferensi: `carry_over`, `ignore_future_balance`, `first_day_of_week`, `first_day_of_month`, `keyboard_zero_mode`, `startup_screen`, warna Income/Expense).
+  - `app_settings` (kunci & preferensi per user: `carry_over`, `ignore_future_balance`, `first_day_of_week`, `first_day_of_month`, `keyboard_zero_mode`, `startup_screen`, warna Income/Expense, warna aksen).
 - **Transfer Fee terpisah:** Biaya admin pada `Transfer` dicatat sebagai `Expense` terpisah (idempotent) sehingga saldo sumber/tujuan akurat tanpa menggandakan volume transfer.
-- **Navigasi Mobile-First:** Header dengan *Account Switcher* & *Settings*, serta bottom navigation `Transaction | Calendar | + (FAB) | Statistic | Wallet`.
+- **Navigasi Mobile-First:** Header dengan *Account Switcher* & *Settings*, serta bottom navigation `Transaction | Calendar | + (FAB) | Statistic | Dompet`.
 
-## Skema Database SQLite (`user_version = 4`)
+## Skema Database SQLite (`user_version = 5`)
 
 Migrasi dijalankan otomatis dan selalu membuat backup file `.db` sebelum migrasi:
 - `wallets` — dompet, `initial_balance`, `is_active`, `color`, `icon`
