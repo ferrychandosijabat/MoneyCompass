@@ -1,13 +1,37 @@
-import React, { useState } from "react";
-import { Eye, EyeOff, KeyRound, Lock, ShieldOff, Unlock } from "lucide-react";
+import React, { useEffect, useState } from "react";
+import {
+  Eye,
+  EyeOff,
+  KeyRound,
+  Lock,
+  Plus,
+  ShieldOff,
+  Trash2,
+  Unlock,
+  UserCheck,
+  Users,
+} from "lucide-react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { apiFetch } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
+
+export interface AuthUserSummary {
+  id: number;
+  username: string;
+  display_name: string;
+  role: "admin" | "user";
+  auth_mode?: string;
+  is_active?: boolean;
+  created_at?: string;
+}
 
 export interface AuthState {
   auth_required: boolean;
   authenticated: boolean;
   auth_mode: "none" | "pin" | "password" | "env";
   source: "none" | "account" | "env";
+  multi_user?: boolean;
+  current_user?: AuthUserSummary | null;
 }
 
 interface AccountProps {
@@ -28,6 +52,101 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // Admin Multi-User Management state
+  const isAdmin = authState.current_user?.role === "admin";
+  const [users, setUsers] = useState<AuthUserSummary[]>([]);
+  const [newUsername, setNewUsername] = useState("");
+  const [newDisplayName, setNewDisplayName] = useState("");
+  const [newUserMode, setNewUserMode] = useState<"pin" | "password">("pin");
+  const [newUserSecret, setNewUserSecret] = useState("");
+  const [userBusy, setUserBusy] = useState(false);
+  const [pendingDeleteUser, setPendingDeleteUser] = useState<AuthUserSummary | null>(null);
+
+  const loadUsers = async () => {
+    if (!isAdmin) return;
+    try {
+      const res = await apiFetch<{ items: AuthUserSummary[] }>("/api/auth/users");
+      setUsers(res.items || []);
+    } catch {
+      // ignore
+    }
+  };
+
+  useEffect(() => {
+    if (isAdmin) {
+      loadUsers();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isAdmin, authState.current_user?.id]);
+
+  const handleCreateUser = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setUserBusy(true);
+    try {
+      const res = await apiFetch<{ items: AuthUserSummary[] }>("/api/auth/users", {
+        method: "POST",
+        body: JSON.stringify({
+          username: newUsername.trim(),
+          display_name: newDisplayName.trim() || newUsername.trim(),
+          mode: newUserMode,
+          secret: newUserSecret.trim(),
+          role: "user",
+        }),
+      });
+      setUsers(res.items || []);
+      setNewUsername("");
+      setNewDisplayName("");
+      setNewUserSecret("");
+      notifyFeedback("success", "Pengguna baru berhasil ditambahkan.");
+      await onAuthChange();
+    } catch (err) {
+      notifyFeedback(
+        "error",
+        err instanceof Error ? err.message : "Gagal menambah pengguna."
+      );
+    } finally {
+      setUserBusy(false);
+    }
+  };
+
+  const handleToggleUserActive = async (u: AuthUserSummary) => {
+    try {
+      const res = await apiFetch<{ items: AuthUserSummary[] }>(`/api/auth/users/${u.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ is_active: !u.is_active }),
+      });
+      setUsers(res.items || []);
+      notifyFeedback(
+        "success",
+        `Pengguna "${u.display_name}" ${!u.is_active ? "diaktifkan" : "dinonaktifkan"}.`
+      );
+    } catch (err) {
+      notifyFeedback(
+        "error",
+        err instanceof Error ? err.message : "Gagal mengubah status pengguna."
+      );
+    }
+  };
+
+  const confirmDeleteUser = async () => {
+    if (!pendingDeleteUser) return;
+    const target = pendingDeleteUser;
+    setPendingDeleteUser(null);
+    try {
+      const res = await apiFetch<{ items: AuthUserSummary[] }>(`/api/auth/users/${target.id}`, {
+        method: "DELETE",
+      });
+      setUsers(res.items || []);
+      notifyFeedback("success", `Pengguna "${target.display_name}" beserta datanya dihapus.`);
+      await onAuthChange();
+    } catch (err) {
+      notifyFeedback(
+        "error",
+        err instanceof Error ? err.message : "Gagal menghapus pengguna."
+      );
+    }
+  };
 
   const isLocked = authState.auth_required;
   const isEnvManaged = authState.source === "env";
@@ -318,6 +437,167 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
           pengaturan tersebut di Vercel jika ingin mode tanpa kunci secara default.
         </div>
       )}
+
+      {authState.current_user && (
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs shadow-sm">
+          <div className="flex items-center gap-2">
+            <UserCheck className="h-4 w-4 text-teal-700" />
+            <span>
+              Login sebagai <strong>{authState.current_user.display_name}</strong> (
+              <code>@{authState.current_user.username}</code>)
+            </span>
+          </div>
+          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase text-slate-700">
+            {authState.current_user.role === "admin" ? "Admin" : "Pengguna"}
+          </span>
+        </div>
+      )}
+
+      {isAdmin && (
+        <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center gap-2">
+            <Users className="h-4 w-4 text-teal-700" />
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Kelola Pengguna (Data Terpisah per Orang)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Setiap pengguna memiliki dompet, transaksi, anggaran, tagihan, dan hutang sendiri.
+              </p>
+            </div>
+          </div>
+
+          <form onSubmit={handleCreateUser} className="space-y-2.5 rounded-lg border border-slate-200 bg-slate-50 p-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <input
+                value={newUsername}
+                onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
+                placeholder="Username (mis. budi)"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                required
+              />
+              <input
+                value={newDisplayName}
+                onChange={(e) => setNewDisplayName(e.target.value)}
+                placeholder="Nama Tampilan (mis. Budi)"
+                className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+              />
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setNewUserMode("pin");
+                  setNewUserSecret("");
+                }}
+                className={`rounded-lg border py-1.5 text-xs font-semibold ${
+                  newUserMode === "pin"
+                    ? "border-teal-700 bg-teal-50 text-teal-900"
+                    : "border-slate-300 bg-white text-slate-700"
+                }`}
+              >
+                PIN Angka
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setNewUserMode("password");
+                  setNewUserSecret("");
+                }}
+                className={`rounded-lg border py-1.5 text-xs font-semibold ${
+                  newUserMode === "password"
+                    ? "border-teal-700 bg-teal-50 text-teal-900"
+                    : "border-slate-300 bg-white text-slate-700"
+                }`}
+              >
+                Password
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type={showText ? "text" : "password"}
+                inputMode={newUserMode === "pin" ? "numeric" : "text"}
+                value={newUserSecret}
+                onChange={(e) =>
+                  setNewUserSecret(
+                    newUserMode === "pin"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                      : e.target.value
+                  )
+                }
+                placeholder={newUserMode === "pin" ? "PIN awal (4-12 digit)" : "Password awal (min 4 karakter)"}
+                className="flex-1 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
+                required
+              />
+              <button
+                type="submit"
+                disabled={userBusy}
+                className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-60"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                Tambah
+              </button>
+            </div>
+          </form>
+
+          <div className="divide-y divide-slate-100 rounded-lg border border-slate-200">
+            {users.map((u) => (
+              <div
+                key={u.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 text-xs"
+              >
+                <div>
+                  <div className="font-bold text-slate-900">
+                    {u.display_name}{" "}
+                    <span className="font-mono font-normal text-slate-500">@{u.username}</span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    {u.role === "admin" ? "Admin Utama" : "Pengguna"} ·{" "}
+                    {u.auth_mode === "pin" ? "PIN" : u.auth_mode === "password" ? "Password" : "Terbuka"}
+                  </div>
+                </div>
+                {u.id !== 1 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleToggleUserActive(u)}
+                      className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
+                        u.is_active
+                          ? "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                          : "border-emerald-300 bg-emerald-50 text-emerald-800"
+                      }`}
+                    >
+                      {u.is_active ? "Nonaktifkan" : "Aktifkan"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeleteUser(u)}
+                      className="rounded-lg border border-red-200 bg-red-50 p-1.5 text-red-700 hover:bg-red-100"
+                      title="Hapus Pengguna"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <ConfirmDialog
+        open={pendingDeleteUser !== null}
+        title="Hapus Pengguna?"
+        description={
+          pendingDeleteUser
+            ? `Pengguna "${pendingDeleteUser.display_name}" (@${pendingDeleteUser.username}) beserta seluruh transaksi, dompet, dan catatannya akan dihapus permanen. Lanjutkan?`
+            : ""
+        }
+        confirmLabel="Hapus Permanen"
+        danger
+        onConfirm={confirmDeleteUser}
+        onCancel={() => setPendingDeleteUser(null)}
+      />
     </div>
   );
 }

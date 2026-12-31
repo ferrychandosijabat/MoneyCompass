@@ -12,6 +12,7 @@ from app.database import (
     DEFAULT_DB_PATH,
     compute_fingerprint,
     get_connection,
+    get_current_user_id,
     init_db,
     normalize_amount,
     parse_wallet_field,
@@ -40,12 +41,15 @@ def annotate_staging_rows(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         db_rows = conn.execute(
             """
             SELECT id, timestamp, type, amount, wallet_raw, source_wallet, memo, fingerprint
             FROM transactions
-            """
+            WHERE user_id = ?
+            """,
+            (uid,),
         ).fetchall()
 
     existing_fps: set[str] = set()

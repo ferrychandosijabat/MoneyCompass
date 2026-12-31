@@ -114,6 +114,23 @@ function AppShell() {
 
   const tabHistoryRef = useRef<string[]>([]);
   const lastBackToastAtRef = useRef<number>(0);
+  const [showIosInstallHint, setShowIosInstallHint] = useState<boolean>(() => {
+    try {
+      if (typeof window === "undefined") return false;
+      if (localStorage.getItem("mc_ios_install_dismissed") === "1") return false;
+      const ua = window.navigator.userAgent || "";
+      const isIos =
+        /iPad|iPhone|iPod/.test(ua) ||
+        (window.navigator.platform === "MacIntel" &&
+          window.navigator.maxTouchPoints > 1);
+      const isStandalone =
+        window.matchMedia?.("(display-mode: standalone)").matches ||
+        (window.navigator as { standalone?: boolean }).standalone === true;
+      return isIos && !isStandalone;
+    } catch {
+      return false;
+    }
+  });
 
   useEffect(() => {
     setTxView(null);
@@ -247,9 +264,12 @@ function AppShell() {
     authenticated: true,
     auth_mode: "none",
     source: "none",
+    multi_user: false,
+    current_user: null,
   });
   const authRequired = authState.auth_required;
   const authenticated = authState.authenticated;
+  const [loginUsername, setLoginUsername] = useState("");
   const [pin, setPin] = useState("");
   const [authErr, setAuthErr] = useState<string | null>(null);
   const [isOnline, setIsOnline] = useState<boolean>(
@@ -265,6 +285,8 @@ function AppShell() {
         authenticated: st.authenticated !== false,
         auth_mode: (st.auth_mode as AuthState["auth_mode"]) || "none",
         source: (st.source as AuthState["source"]) || "none",
+        multi_user: Boolean(st.multi_user),
+        current_user: st.current_user ?? null,
       });
       setIsOnline(true);
     } catch {
@@ -369,17 +391,21 @@ function AppShell() {
     e.preventDefault();
     setAuthErr(null);
     try {
-      // Exchange PIN/token for HttpOnly session cookie (never store token in URL or localStorage)
+      // Exchange username + PIN/token for HttpOnly session cookie (never store token in URL or localStorage)
       await apiFetch("/api/auth/login", {
         method: "POST",
-        body: JSON.stringify({ token: pin }),
+        body: JSON.stringify({
+          username: loginUsername.trim(),
+          token: pin,
+        }),
       });
       localStorage.removeItem("lokafin_token");
       setPin("");
+      setTxRefreshToken((n) => n + 1);
       await checkAuth();
       await tryFlushQueue();
     } catch (err) {
-      setAuthErr(err instanceof Error ? err.message : "PIN salah.");
+      setAuthErr(err instanceof Error ? err.message : "Username atau PIN/Password salah.");
     }
   };
 
@@ -415,7 +441,9 @@ function AppShell() {
             </button>
           </div>
           <p className="text-sm text-slate-600">
-            {authState.auth_mode === "pin"
+            {authState.multi_user
+              ? "Masukkan username dan PIN/password Anda."
+              : authState.auth_mode === "pin"
               ? "Masukkan PIN untuk membuka Money Compass."
               : "Masukkan password untuk membuka Money Compass."}
           </p>
@@ -424,18 +452,34 @@ function AppShell() {
               {authErr}
             </div>
           )}
+          {authState.multi_user && (
+            <input
+              type="text"
+              value={loginUsername}
+              onChange={(e) => setLoginUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
+              placeholder="Username (mis. ferry)"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
+              required
+            />
+          )}
           <input
             type="password"
-            inputMode={authState.auth_mode === "pin" ? "numeric" : "text"}
+            inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
             value={pin}
             onChange={(e) =>
               setPin(
-                authState.auth_mode === "pin"
+                !authState.multi_user && authState.auth_mode === "pin"
                   ? e.target.value.replace(/\D/g, "").slice(0, 12)
                   : e.target.value
               )
             }
-            placeholder={authState.auth_mode === "pin" ? "PIN" : "Password"}
+            placeholder={
+              authState.multi_user
+                ? "PIN / Password"
+                : authState.auth_mode === "pin"
+                ? "PIN"
+                : "Password"
+            }
             className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
             required
           />
@@ -865,10 +909,39 @@ function AppShell() {
         </div>
       )}
 
-      {/* Mobile Bottom Navigation Bar: Transaction | Calendar | + FAB | Statistic | Wallet */}
+      {/* Mobile Bottom Navigation Bar: Transaction | Calendar | + FAB | Statistic | Dompet */}
+      {showIosInstallHint && (
+        <div className="fixed inset-x-3 bottom-20 z-30 rounded-2xl border border-teal-200 bg-white p-3.5 shadow-xl md:hidden">
+          <div className="flex items-start justify-between gap-2">
+            <div className="text-xs text-slate-700">
+              <div className="font-bold text-slate-900">Install di iPhone / iPad</div>
+              <p className="mt-0.5 leading-relaxed">
+                Buka di <strong>Safari</strong>, ketuk tombol{" "}
+                <strong>Share (Bagikan)</strong> lalu pilih{" "}
+                <strong>Tambah ke Layar Utama (Add to Home Screen)</strong>.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowIosInstallHint(false);
+                try {
+                  localStorage.setItem("mc_ios_install_dismissed", "1");
+                } catch {
+                  // ignore
+                }
+              }}
+              className="shrink-0 rounded-lg border border-slate-200 px-2 py-1 text-[11px] font-semibold text-slate-600 hover:bg-slate-100"
+            >
+              Tutup
+            </button>
+          </div>
+        </div>
+      )}
+
       <nav
         aria-label="Navigasi Bawah Mobile"
-        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 backdrop-blur md:hidden"
+        className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden"
       >
         <div className="grid grid-cols-5 items-center px-1 py-1.5">
           <button

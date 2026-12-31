@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from app.core.debts_service import apply_debt_payment_in_tx
-from app.database import DEFAULT_DB_PATH, compute_fingerprint, get_connection, init_db
+from app.database import DEFAULT_DB_PATH, compute_fingerprint, get_connection, get_current_user_id, init_db
 
 VALID_FREQUENCIES = ("WEEKLY", "MONTHLY", "YEARLY")
 
@@ -97,15 +97,17 @@ def create_recurring_bill(
     due_iso = _to_iso_date(next_due_date)
     date.fromisoformat(due_iso)
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
             INSERT INTO recurring_bills (
-                title, category, wallet, amount, frequency, due_day,
+                user_id, title, category, wallet, amount, frequency, due_day,
                 next_due_date, auto_remind_days, is_active, future_preview_enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                uid,
                 title.strip(),
                 category.strip(),
                 wallet.strip(),
@@ -130,9 +132,10 @@ def update_recurring_bill(
     """Update fields on an existing recurring bill."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         existing = conn.execute(
-            "SELECT * FROM recurring_bills WHERE id = ?", (bill_id,)
+            "SELECT * FROM recurring_bills WHERE id = ? AND user_id = ?", (bill_id, uid)
         ).fetchone()
         if existing is None:
             return None
@@ -174,8 +177,11 @@ def delete_recurring_bill(bill_id: int, db_path: Path | str | None = None) -> bo
     """Delete a recurring bill by ID."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        cur = conn.execute("DELETE FROM recurring_bills WHERE id = ?", (bill_id,))
+        cur = conn.execute(
+            "DELETE FROM recurring_bills WHERE id = ? AND user_id = ?", (bill_id, uid)
+        )
         return cur.rowcount > 0
 
 
@@ -187,13 +193,14 @@ def list_recurring_bills(
     """List recurring bills annotated with days_until_due and due_status."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     ref_d = reference_date or date.today()
-    sql = "SELECT * FROM recurring_bills"
+    sql = "SELECT * FROM recurring_bills WHERE user_id = ?"
     if active_only:
-        sql += " WHERE is_active = 1"
+        sql += " AND is_active = 1"
     sql += " ORDER BY next_due_date ASC, id ASC"
     with get_connection(resolved) as conn:
-        rows = conn.execute(sql).fetchall()
+        rows = conn.execute(sql, (uid,)).fetchall()
     return [_annotate_bill(r, ref_d) for r in rows]
 
 
@@ -263,16 +270,18 @@ def pay_recurring_bill(
     init_db(resolved)
     clean_idem = str(idempotency_key).strip() if idempotency_key and str(idempotency_key).strip() else None
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         bill = conn.execute(
-            "SELECT * FROM recurring_bills WHERE id = ?", (bill_id,)
+            "SELECT * FROM recurring_bills WHERE id = ? AND user_id = ?", (bill_id, uid)
         ).fetchone()
         if bill is None:
             raise ValueError(f"Recurring bill #{bill_id} not found.")
 
         if clean_idem:
             existing_tx = conn.execute(
-                "SELECT id FROM transactions WHERE idempotency_key = ?", (clean_idem,)
+                "SELECT id FROM transactions WHERE user_id = ? AND idempotency_key = ?",
+                (uid, clean_idem),
             ).fetchone()
             if existing_tx is not None:
                 return {
@@ -297,13 +306,13 @@ def pay_recurring_bill(
         signed_amount = -pay_amount
 
         conn.execute(
-            "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active) VALUES (?, 0.0, 1)",
-            (pay_wallet,),
+            "INSERT OR IGNORE INTO wallets (user_id, name, initial_balance, is_active) VALUES (?, ?, 0.0, 1)",
+            (uid, pay_wallet),
         )
 
         fp = compute_fingerprint(ts_iso, signed_amount, pay_wallet, memo)
         exists = conn.execute(
-            "SELECT 1 FROM transactions WHERE fingerprint = ?", (fp,)
+            "SELECT 1 FROM transactions WHERE user_id = ? AND fingerprint = ?", (uid, fp)
         ).fetchone()
         if exists is not None:
             fp = compute_fingerprint(
@@ -316,11 +325,12 @@ def pay_recurring_bill(
         cur_tx = conn.execute(
             """
             INSERT INTO transactions (
-                timestamp, type, category, amount, currency, memo,
+                user_id, timestamp, type, category, amount, currency, memo,
                 wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key
-            ) VALUES (?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
+            ) VALUES (?, ?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
             """,
             (
+                uid,
                 ts_iso,
                 str(bill["category"]),
                 signed_amount,

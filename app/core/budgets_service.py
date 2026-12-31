@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from app.database import DEFAULT_DB_PATH, get_connection, init_db, round_money, to_decimal
+from app.database import DEFAULT_DB_PATH, get_connection, get_current_user_id, init_db, round_money, to_decimal
 
 MONTH_KEY_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -73,15 +73,16 @@ def upsert_category_budget(
     clean_name = (name or "").strip()
     clean_color = (color or "#0F766E").strip() or "#0F766E"
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         conn.execute(
             """
             INSERT INTO category_budgets (
-                category, month_key, limit_amount, rollover_enabled,
+                user_id, category, month_key, limit_amount, rollover_enabled,
                 name, color, period, day_of_month, is_fix_spending
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(category, month_key) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, category, month_key) DO UPDATE SET
                 limit_amount = excluded.limit_amount,
                 rollover_enabled = excluded.rollover_enabled,
                 name = excluded.name,
@@ -91,6 +92,7 @@ def upsert_category_budget(
                 is_fix_spending = excluded.is_fix_spending
             """,
             (
+                uid,
                 clean_cat,
                 mk,
                 limit_val,
@@ -110,9 +112,9 @@ def upsert_category_budget(
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE category = ? AND month_key = ?
+            WHERE user_id = ? AND category = ? AND month_key = ?
             """,
-            (clean_cat, mk),
+            (uid, clean_cat, mk),
         ).fetchone()
     return {
         "id": row["id"],
@@ -132,8 +134,11 @@ def delete_category_budget(budget_id: int, db_path: Path | str | None = None) ->
     """Delete a category budget entry by ID."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        cur = conn.execute("DELETE FROM category_budgets WHERE id = ?", (budget_id,))
+        cur = conn.execute(
+            "DELETE FROM category_budgets WHERE id = ? AND user_id = ?", (budget_id, uid)
+        )
         return cur.rowcount > 0
 
 
@@ -144,6 +149,7 @@ def list_category_budgets(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     mk = validate_month_key(month_key)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         rows = conn.execute(
             """
@@ -153,10 +159,10 @@ def list_category_budgets(
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE month_key = ?
+            WHERE user_id = ? AND month_key = ?
             ORDER BY COALESCE(is_fix_spending, 0) ASC, category ASC
             """,
-            (mk,),
+            (uid, mk),
         ).fetchall()
     return [
         {
@@ -184,6 +190,7 @@ def get_monthly_budget_status(
     mk = validate_month_key(month_key)
     prev_mk = _previous_month_key(mk)
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         budget_rows = conn.execute(
             """
@@ -193,39 +200,39 @@ def get_monthly_budget_status(
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE month_key = ?
+            WHERE user_id = ? AND month_key = ?
             ORDER BY COALESCE(is_fix_spending, 0) ASC, category ASC
             """,
-            (mk,),
+            (uid, mk),
         ).fetchall()
 
         prev_budget_rows = conn.execute(
             """
             SELECT category, limit_amount
             FROM category_budgets
-            WHERE month_key = ?
+            WHERE user_id = ? AND month_key = ?
             """,
-            (prev_mk,),
+            (uid, prev_mk),
         ).fetchall()
 
         curr_spend_rows = conn.execute(
             """
             SELECT category, SUM(ABS(amount)) AS total_spent
             FROM transactions
-            WHERE substr(timestamp, 1, 7) = ? AND type = 'Expense'
+            WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
             GROUP BY category
             """,
-            (mk,),
+            (uid, mk),
         ).fetchall()
 
         prev_spend_rows = conn.execute(
             """
             SELECT category, SUM(ABS(amount)) AS total_spent
             FROM transactions
-            WHERE substr(timestamp, 1, 7) = ? AND type = 'Expense'
+            WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
             GROUP BY category
             """,
-            (prev_mk,),
+            (uid, prev_mk),
         ).fetchall()
 
     curr_spend = {str(r["category"]): to_decimal(r["total_spent"]) for r in curr_spend_rows}
@@ -341,6 +348,7 @@ def copy_previous_month_budgets(
     mk = validate_month_key(target_month_key)
     prev_mk = _previous_month_key(mk)
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         prev_rows = conn.execute(
             """
@@ -350,17 +358,17 @@ def copy_previous_month_budgets(
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE month_key = ?
+            WHERE user_id = ? AND month_key = ?
             ORDER BY category ASC
             """,
-            (prev_mk,),
+            (uid, prev_mk),
         ).fetchall()
 
         existing_cats = {
             str(r["category"])
             for r in conn.execute(
-                "SELECT category FROM category_budgets WHERE month_key = ?",
-                (mk,),
+                "SELECT category FROM category_budgets WHERE user_id = ? AND month_key = ?",
+                (uid, mk),
             ).fetchall()
         }
 
@@ -381,11 +389,11 @@ def copy_previous_month_budgets(
             conn.execute(
                 """
                 INSERT INTO category_budgets (
-                    category, month_key, limit_amount, rollover_enabled,
+                    user_id, category, month_key, limit_amount, rollover_enabled,
                     name, color, period, day_of_month, is_fix_spending
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(category, month_key) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, category, month_key) DO UPDATE SET
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled,
                     name = excluded.name,
@@ -395,6 +403,7 @@ def copy_previous_month_budgets(
                     is_fix_spending = excluded.is_fix_spending
                 """,
                 (
+                    uid,
                     cat,
                     mk,
                     float(row["limit_amount"]),

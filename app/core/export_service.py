@@ -35,6 +35,7 @@ from app.database import (
     fetch_transactions,
     fetch_wallets,
     get_connection,
+    get_current_user_id,
     get_preferences,
     init_db,
     update_preferences,
@@ -58,14 +59,32 @@ def export_json_snapshot(db_path: Path | str | None = None) -> dict[str, Any]:
     """Export full database tables as a structured JSON-serializable snapshot."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        budgets = [dict(r) for r in conn.execute("SELECT * FROM category_budgets ORDER BY month_key DESC, category ASC").fetchall()]
-        bills = [dict(r) for r in conn.execute("SELECT * FROM recurring_bills ORDER BY next_due_date ASC, id ASC").fetchall()]
+        budgets = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM category_budgets WHERE user_id = ? ORDER BY month_key DESC, category ASC",
+                (uid,),
+            ).fetchall()
+        ]
+        bills = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM recurring_bills WHERE user_id = ? ORDER BY next_due_date ASC, id ASC",
+                (uid,),
+            ).fetchall()
+        ]
         for b in bills:
             if hasattr(b.get("next_due_date"), "isoformat"):
                 b["next_due_date"] = b["next_due_date"].isoformat()
         debts = list_debts(db_path=resolved)
-        debt_payments = [dict(r) for r in conn.execute("SELECT * FROM debt_payments ORDER BY id ASC").fetchall()]
+        debt_payments = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT * FROM debt_payments WHERE user_id = ? ORDER BY id ASC", (uid,)
+            ).fetchall()
+        ]
 
     return {
         "exported_at": datetime.now().isoformat(timespec="seconds"),
@@ -108,6 +127,7 @@ def restore_json_snapshot(
 
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
 
     counts = {
         "wallets": 0,
@@ -133,22 +153,23 @@ def restore_json_snapshot(
                 "categories",
                 "wallets",
             ):
-                conn.execute(f"DELETE FROM {tbl}")
+                conn.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (uid,))
 
         for w in snapshot.get("wallets") or []:
             if not isinstance(w, dict) or not w.get("name"):
                 continue
             conn.execute(
                 """
-                INSERT INTO wallets (name, initial_balance, is_active, color, icon)
-                VALUES (?, ?, ?, ?, ?)
-                ON CONFLICT(name) DO UPDATE SET
+                INSERT INTO wallets (user_id, name, initial_balance, is_active, color, icon)
+                VALUES (?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, name) DO UPDATE SET
                     initial_balance = excluded.initial_balance,
                     is_active = excluded.is_active,
                     color = excluded.color,
                     icon = excluded.icon
                 """,
                 (
+                    uid,
                     str(w["name"]).strip(),
                     float(w.get("initial_balance", 0.0)),
                     int(bool(w.get("is_active", True))),
@@ -163,13 +184,14 @@ def restore_json_snapshot(
                 continue
             conn.execute(
                 """
-                INSERT INTO categories (name, color, icon)
-                VALUES (?, ?, ?)
-                ON CONFLICT(name) DO UPDATE SET
+                INSERT INTO categories (user_id, name, color, icon)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(user_id, name) DO UPDATE SET
                     color = excluded.color,
                     icon = excluded.icon
                 """,
                 (
+                    uid,
                     str(c["name"]).strip(),
                     str(c.get("color") or "#0F766E"),
                     str(c.get("icon") or "tag"),
@@ -183,17 +205,18 @@ def restore_json_snapshot(
             exists = conn.execute(
                 """
                 SELECT 1 FROM category_rules
-                WHERE keyword = ? AND target_category = ? AND COALESCE(match_type, 'contains') = ?
+                WHERE user_id = ? AND keyword = ? AND target_category = ? AND COALESCE(match_type, 'contains') = ?
                 """,
-                (str(r["keyword"]), str(r["target_category"]), str(r.get("match_type") or "contains")),
+                (uid, str(r["keyword"]), str(r["target_category"]), str(r.get("match_type") or "contains")),
             ).fetchone()
             if exists is None:
                 conn.execute(
                     """
-                    INSERT INTO category_rules (keyword, match_type, target_category, target_type, priority)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO category_rules (user_id, keyword, match_type, target_category, target_type, priority)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        uid,
                         str(r["keyword"]),
                         str(r.get("match_type") or "contains"),
                         str(r["target_category"]),
@@ -209,11 +232,12 @@ def restore_json_snapshot(
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO transactions (
-                    timestamp, type, category, amount, currency, memo,
+                    user_id, timestamp, type, category, amount, currency, memo,
                     wallet_raw, source_wallet, target_wallet, source_file, fingerprint
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     str(tx["timestamp"]),
                     str(tx["type"]),
                     str(tx.get("category") or "Others"),
@@ -235,13 +259,14 @@ def restore_json_snapshot(
                 continue
             conn.execute(
                 """
-                INSERT INTO category_budgets (category, month_key, limit_amount, rollover_enabled)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(category, month_key) DO UPDATE SET
+                INSERT INTO category_budgets (user_id, category, month_key, limit_amount, rollover_enabled)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, category, month_key) DO UPDATE SET
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled
                 """,
                 (
+                    uid,
                     str(b["category"]),
                     str(b["month_key"]),
                     float(b["limit_amount"]),
@@ -253,16 +278,17 @@ def restore_json_snapshot(
         for bill in snapshot.get("recurring_bills") or []:
             if not isinstance(bill, dict) or not bill.get("title"):
                 continue
-            if replace_all and bill.get("id") is not None:
+            if replace_all and uid == 1 and bill.get("id") is not None:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO recurring_bills (
-                        id, title, category, wallet, amount, frequency, due_day,
+                        id, user_id, title, category, wallet, amount, frequency, due_day,
                         next_due_date, auto_remind_days, is_active
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         int(bill["id"]),
+                        uid,
                         str(bill["title"]),
                         str(bill["category"]),
                         str(bill["wallet"]),
@@ -278,11 +304,12 @@ def restore_json_snapshot(
                 conn.execute(
                     """
                     INSERT INTO recurring_bills (
-                        title, category, wallet, amount, frequency, due_day,
+                        user_id, title, category, wallet, amount, frequency, due_day,
                         next_due_date, auto_remind_days, is_active
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        uid,
                         str(bill["title"]),
                         str(bill["category"]),
                         str(bill["wallet"]),
@@ -300,16 +327,17 @@ def restore_json_snapshot(
         for d in snapshot.get("debts") or []:
             if not isinstance(d, dict) or not d.get("title"):
                 continue
-            if d.get("id") is not None:
+            if uid == 1 and d.get("id") is not None:
                 conn.execute(
                     """
                     INSERT OR REPLACE INTO debts (
-                        id, title, counterparty, debt_type, principal_amount,
+                        id, user_id, title, counterparty, debt_type, principal_amount,
                         remaining_amount, due_date, status, memo
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         int(d["id"]),
+                        uid,
                         str(d["title"]),
                         d.get("counterparty"),
                         str(d["debt_type"]),
@@ -324,11 +352,12 @@ def restore_json_snapshot(
                 conn.execute(
                     """
                     INSERT INTO debts (
-                        title, counterparty, debt_type, principal_amount,
+                        user_id, title, counterparty, debt_type, principal_amount,
                         remaining_amount, due_date, status, memo
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        uid,
                         str(d["title"]),
                         d.get("counterparty"),
                         str(d["debt_type"]),
@@ -346,14 +375,15 @@ def restore_json_snapshot(
         for p in flat_payments:
             if not isinstance(p, dict) or p.get("debt_id") is None:
                 continue
-            if p.get("id") is not None:
+            if uid == 1 and p.get("id") is not None:
                 conn.execute(
                     """
-                    INSERT OR REPLACE INTO debt_payments (id, debt_id, amount, paid_at, wallet, transaction_id, note)
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    INSERT OR REPLACE INTO debt_payments (id, user_id, debt_id, amount, paid_at, wallet, transaction_id, note)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         int(p["id"]),
+                        uid,
                         int(p["debt_id"]),
                         float(p["amount"]),
                         str(p["paid_at"]),
@@ -365,10 +395,11 @@ def restore_json_snapshot(
             else:
                 conn.execute(
                     """
-                    INSERT INTO debt_payments (debt_id, amount, paid_at, wallet, transaction_id, note)
-                    VALUES (?, ?, ?, ?, ?, ?)
+                    INSERT INTO debt_payments (user_id, debt_id, amount, paid_at, wallet, transaction_id, note)
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        uid,
                         int(p["debt_id"]),
                         float(p["amount"]),
                         str(p["paid_at"]),
@@ -391,13 +422,14 @@ def restore_json_snapshot(
                     continue
                 conn.execute(
                     """
-                    INSERT INTO accounts (name, sort_order, is_default)
-                    VALUES (?, ?, ?)
-                    ON CONFLICT(name) DO UPDATE SET
+                    INSERT INTO accounts (user_id, name, sort_order, is_default)
+                    VALUES (?, ?, ?, ?)
+                    ON CONFLICT(user_id, name) DO UPDATE SET
                         sort_order = excluded.sort_order,
                         is_default = excluded.is_default
                     """,
                     (
+                        uid,
                         str(acc["name"]).strip(),
                         int(acc.get("sort_order", 0)),
                         int(bool(acc.get("is_default", False))),
@@ -411,12 +443,13 @@ def restore_json_snapshot(
                     continue
                 conn.execute(
                     """
-                    INSERT INTO subcategories (category_id, category_name, name, sort_order)
-                    VALUES (?, ?, ?, ?)
-                    ON CONFLICT(category_name, name) DO UPDATE SET
+                    INSERT INTO subcategories (user_id, category_id, category_name, name, sort_order)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, category_name, name) DO UPDATE SET
                         sort_order = excluded.sort_order
                     """,
                     (
+                        uid,
                         sub.get("category_id"),
                         str(sub["category_name"]).strip(),
                         str(sub["name"]).strip(),
@@ -427,18 +460,19 @@ def restore_json_snapshot(
     if isinstance(snapshot.get("goals"), list):
         with get_connection(resolved) as conn:
             if replace_all:
-                conn.execute("DELETE FROM goals")
+                conn.execute("DELETE FROM goals WHERE user_id = ?", (uid,))
             for g in snapshot["goals"]:
                 if not isinstance(g, dict) or not g.get("name"):
                     continue
                 conn.execute(
                     """
                     INSERT INTO goals (
-                        account_id, name, target_amount, current_amount,
+                        user_id, account_id, name, target_amount, current_amount,
                         target_date, color, currency, status, memo
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
+                        uid,
                         int(g.get("account_id") or 1),
                         str(g["name"]).strip(),
                         float(g["target_amount"]),

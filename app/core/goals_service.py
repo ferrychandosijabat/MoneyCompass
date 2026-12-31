@@ -10,6 +10,7 @@ from decimal import Decimal
 from app.database import (
     DEFAULT_DB_PATH,
     get_connection,
+    get_current_user_id,
     init_db,
     normalize_wallet_color,
     round_money,
@@ -85,15 +86,17 @@ def create_goal(
     status = _resolve_goal_status(curr, tgt)
     res_color = normalize_wallet_color(color, fallback="#0F766E")
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
             INSERT INTO goals (
-                account_id, name, target_amount, current_amount,
+                user_id, account_id, name, target_amount, current_amount,
                 target_date, color, currency, status, memo
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                uid,
                 int(account_id or 1),
                 clean_name,
                 round_money(tgt),
@@ -117,8 +120,9 @@ def list_goals(
     """List goals optionally filtered by status (ONGOING/ACHIEVED) and account_id."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
-    clauses: list[str] = []
-    params: list[Any] = []
+    uid = get_current_user_id()
+    clauses: list[str] = ["user_id = ?"]
+    params: list[Any] = [uid]
     if status and status.upper() not in ("ALL", "SEMUA"):
         st = status.upper()
         if st == "ACHIEVE":
@@ -128,7 +132,7 @@ def list_goals(
     if account_id is not None:
         clauses.append("COALESCE(account_id, 1) = ?")
         params.append(int(account_id))
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f"WHERE {' AND '.join(clauses)}"
     with get_connection(resolved) as conn:
         rows = conn.execute(
             f"""
@@ -148,8 +152,11 @@ def update_goal(
     """Update fields on an existing goal."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        existing = conn.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone()
+        existing = conn.execute(
+            "SELECT * FROM goals WHERE id = ? AND user_id = ?", (goal_id, uid)
+        ).fetchone()
         if existing is None:
             return None
         merged = dict(existing)
@@ -192,8 +199,11 @@ def contribute_to_goal(
     """Add (or subtract) funds from a goal and auto-update ONGOING/ACHIEVED status."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        existing = conn.execute("SELECT * FROM goals WHERE id = ?", (goal_id,)).fetchone()
+        existing = conn.execute(
+            "SELECT * FROM goals WHERE id = ? AND user_id = ?", (goal_id, uid)
+        ).fetchone()
         if existing is None:
             return None
         tgt = to_decimal(existing["target_amount"])
@@ -211,6 +221,9 @@ def delete_goal(goal_id: int, db_path: Path | str | None = None) -> bool:
     """Delete a goal by ID."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        cur = conn.execute("DELETE FROM goals WHERE id = ?", (goal_id,))
+        cur = conn.execute(
+            "DELETE FROM goals WHERE id = ? AND user_id = ?", (goal_id, uid)
+        )
         return cur.rowcount > 0

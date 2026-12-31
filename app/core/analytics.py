@@ -16,6 +16,7 @@ from app.database import (
     fetch_wallets,
     get_app_setting,
     get_connection,
+    get_current_user_id,
     get_preferences,
     init_db,
     parse_wallet_field,
@@ -65,11 +66,12 @@ def get_wallet_balances(
     )
 
     if ignore_future is None:
-        use_ignore_future = get_app_setting("ignore_future_balance", "0", db_path=resolved) == "1"
+        use_ignore_future = bool(get_preferences(db_path=resolved).get("ignore_future_balance", False))
     else:
         use_ignore_future = bool(ignore_future)
 
     cutoff_ts = reference_time or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    uid = get_current_user_id()
 
     with get_connection(resolved) as conn:
         if use_ignore_future:
@@ -77,16 +79,18 @@ def get_wallet_balances(
                 """
                 SELECT type, amount, source_wallet, target_wallet
                 FROM transactions
-                WHERE timestamp <= ?
+                WHERE user_id = ? AND timestamp <= ?
                 """,
-                (cutoff_ts,),
+                (uid, cutoff_ts),
             ).fetchall()
         else:
             rows = conn.execute(
                 """
                 SELECT type, amount, source_wallet, target_wallet
                 FROM transactions
-                """
+                WHERE user_id = ?
+                """,
+                (uid,),
             ).fetchall()
 
     deltas: dict[str, Decimal] = {}
@@ -365,6 +369,7 @@ def get_monthly_overview(
             included_names.add(wname)
             init_included += to_decimal(w["initial_balance"])
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         all_tx = [
             dict(r)
@@ -372,8 +377,10 @@ def get_monthly_overview(
                 """
                 SELECT id, timestamp, type, category, amount, source_wallet, target_wallet
                 FROM transactions
+                WHERE user_id = ?
                 ORDER BY timestamp ASC, id ASC
-                """
+                """,
+                (uid,),
             ).fetchall()
         ]
 

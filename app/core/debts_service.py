@@ -13,6 +13,7 @@ from app.database import (
     DEFAULT_DB_PATH,
     compute_fingerprint,
     get_connection,
+    get_current_user_id,
     init_db,
     round_money,
     to_decimal,
@@ -138,16 +139,18 @@ def create_debt(
     due_iso = _to_optional_date(due_date)
     clean_color = (color or "#0F766E").strip() or "#0F766E"
     ts_created = (created_at or "").strip() or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
             INSERT INTO debts (
-                title, counterparty, debt_type, principal_amount,
+                user_id, title, counterparty, debt_type, principal_amount,
                 remaining_amount, due_date, status, memo, color, donot_use_wallet,
                 installment_months, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
+                uid,
                 title.strip(),
                 (counterparty or "").strip(),
                 dtype,
@@ -172,8 +175,11 @@ def update_debt(
     """Update fields (including principal_amount and installment_months) on a debt/receivable."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        existing = conn.execute("SELECT * FROM debts WHERE id = ?", (debt_id,)).fetchone()
+        existing = conn.execute(
+            "SELECT * FROM debts WHERE id = ? AND user_id = ?", (debt_id, uid)
+        ).fetchone()
         if existing is None:
             return None
         merged = dict(existing)
@@ -244,8 +250,11 @@ def delete_debt(debt_id: int, db_path: Path | str | None = None) -> bool:
     """Delete a debt/receivable and cascade-delete its payment logs."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        cur = conn.execute("DELETE FROM debts WHERE id = ?", (debt_id,))
+        cur = conn.execute(
+            "DELETE FROM debts WHERE id = ? AND user_id = ?", (debt_id, uid)
+        )
         return cur.rowcount > 0
 
 
@@ -257,8 +266,9 @@ def list_debts(
     """List debts/receivables with payment history and progress metrics."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
-    clauses: list[str] = []
-    params: list[Any] = []
+    uid = get_current_user_id()
+    clauses: list[str] = ["user_id = ?"]
+    params: list[Any] = [uid]
     if debt_type and debt_type != "ALL":
         clauses.append("debt_type = ?")
         params.append(debt_type)
@@ -266,14 +276,15 @@ def list_debts(
         clauses.append("status = ?")
         params.append(status)
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f"WHERE {' AND '.join(clauses)}"
     with get_connection(resolved) as conn:
         rows = conn.execute(
             f"SELECT * FROM debts {where_sql} ORDER BY CASE status WHEN 'ACTIVE' THEN 1 WHEN 'PARTIAL' THEN 2 ELSE 3 END, id DESC",
             params,
         ).fetchall()
         pay_rows = conn.execute(
-            "SELECT * FROM debt_payments ORDER BY paid_at DESC, id DESC"
+            "SELECT * FROM debt_payments WHERE user_id = ? ORDER BY paid_at DESC, id DESC",
+            (uid,),
         ).fetchall()
 
     payments_by_debt: dict[int, list[dict[str, Any]]] = {}
@@ -322,10 +333,12 @@ def apply_debt_payment_in_tx(
     idempotency_key: str | None = None,
 ) -> dict[str, Any]:
     """Internal atomic helper to record a debt payment inside an active connection (idempotent)."""
+    uid = get_current_user_id()
     clean_idem = str(idempotency_key).strip() if idempotency_key and str(idempotency_key).strip() else None
     if clean_idem:
         existing_pay = conn.execute(
-            "SELECT * FROM debt_payments WHERE idempotency_key = ?", (clean_idem,)
+            "SELECT * FROM debt_payments WHERE user_id = ? AND idempotency_key = ?",
+            (uid, clean_idem),
         ).fetchone()
         if existing_pay is not None:
             existing_debt = conn.execute(
@@ -342,7 +355,9 @@ def apply_debt_payment_in_tx(
                 "idempotent_replay": True,
             }
 
-    debt = conn.execute("SELECT * FROM debts WHERE id = ?", (debt_id,)).fetchone()
+    debt = conn.execute(
+        "SELECT * FROM debts WHERE id = ? AND user_id = ?", (debt_id, uid)
+    ).fetchone()
     if debt is None:
         raise ValueError(f"Debt #{debt_id} not found.")
 
@@ -370,8 +385,8 @@ def apply_debt_payment_in_tx(
 
     if link_to_transactions and tx_id is None:
         conn.execute(
-            "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active) VALUES (?, 0.0, 1)",
-            (pay_wallet,),
+            "INSERT OR IGNORE INTO wallets (user_id, name, initial_balance, is_active) VALUES (?, ?, 0.0, 1)",
+            (uid, pay_wallet),
         )
         dtype = str(debt["debt_type"])
         title = str(debt["title"])
@@ -390,7 +405,9 @@ def apply_debt_payment_in_tx(
             memo = clean_note or f"Penerimaan Piutang: {title}"
 
         fp = compute_fingerprint(ts_iso, signed_amt, pay_wallet, memo)
-        if conn.execute("SELECT 1 FROM transactions WHERE fingerprint = ?", (fp,)).fetchone():
+        if conn.execute(
+            "SELECT 1 FROM transactions WHERE user_id = ? AND fingerprint = ?", (uid, fp)
+        ).fetchone():
             fp = compute_fingerprint(
                 ts_iso, signed_amt, pay_wallet, f"{memo}#debt-{debt_id}-{time.time_ns()}"
             )
@@ -398,11 +415,12 @@ def apply_debt_payment_in_tx(
         cur_tx = conn.execute(
             """
             INSERT INTO transactions (
-                timestamp, type, category, amount, currency, memo,
+                user_id, timestamp, type, category, amount, currency, memo,
                 wallet_raw, source_wallet, target_wallet, source_file, fingerprint
-            ) VALUES (?, ?, ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?)
             """,
             (
+                uid,
                 ts_iso,
                 tx_type,
                 category,
@@ -418,10 +436,10 @@ def apply_debt_payment_in_tx(
 
     cur_pay = conn.execute(
         """
-        INSERT INTO debt_payments (debt_id, amount, paid_at, wallet, transaction_id, note, idempotency_key)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO debt_payments (user_id, debt_id, amount, paid_at, wallet, transaction_id, note, idempotency_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """,
-        (debt_id, pay_amt, ts_iso, pay_wallet, tx_id, clean_note, clean_idem),
+        (uid, debt_id, pay_amt, ts_iso, pay_wallet, tx_id, clean_note, clean_idem),
     )
 
     principal_dec = to_decimal(debt["principal_amount"])

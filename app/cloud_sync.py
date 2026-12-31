@@ -22,6 +22,11 @@ SYNC_TABLES: tuple[str, ...] = (
     "wallets",
     "categories",
     "subcategories",
+    "users",
+    "accounts",
+    "wallets",
+    "categories",
+    "subcategories",
     "category_rules",
     "transactions",
     "transaction_attachments",
@@ -44,23 +49,43 @@ USER_DATA_CHECK_TABLES: tuple[str, ...] = (
     "recurring_bills",
     "debts",
     "goals",
+    "users",
+    "accounts",
+    "wallets",
+    "categories",
+    "subcategories",
     "category_rules",
 )
 
 CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        username TEXT UNIQUE NOT NULL,
+        display_name TEXT NOT NULL,
+        secret_hash TEXT NOT NULL DEFAULT '',
+        auth_mode TEXT NOT NULL DEFAULT 'none',
+        role TEXT NOT NULL DEFAULT 'user',
+        is_active BOOLEAN DEFAULT 1,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    )
+    """,
+    """
     CREATE TABLE IF NOT EXISTS accounts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
         sort_order INTEGER DEFAULT 0,
         is_default BOOLEAN DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS wallets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
         initial_balance REAL DEFAULT 0.0,
         is_active BOOLEAN DEFAULT 1,
         color TEXT DEFAULT '#0F766E',
@@ -68,33 +93,38 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         account_id INTEGER DEFAULT 1,
         exclude_from_balance BOOLEAN DEFAULT 0,
         is_archived BOOLEAN DEFAULT 0,
-        sort_order INTEGER DEFAULT 0
+        sort_order INTEGER DEFAULT 0,
+        UNIQUE(user_id, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS categories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        name TEXT UNIQUE NOT NULL,
+        user_id INTEGER NOT NULL DEFAULT 1,
+        name TEXT NOT NULL,
         color TEXT DEFAULT '#0F766E',
         icon TEXT DEFAULT 'tag',
         type TEXT DEFAULT 'EXPENSE',
         sort_order INTEGER DEFAULT 0,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS subcategories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL DEFAULT 1,
         category_id INTEGER,
         category_name TEXT NOT NULL,
         name TEXT NOT NULL,
         sort_order INTEGER DEFAULT 0,
-        UNIQUE(category_name, name)
+        UNIQUE(user_id, category_name, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS category_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL DEFAULT 1,
         keyword TEXT NOT NULL,
         match_type TEXT DEFAULT 'contains',
         target_category TEXT NOT NULL,
@@ -105,6 +135,7 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS transactions (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL DEFAULT 1,
         timestamp DATETIME NOT NULL,
         type TEXT NOT NULL,
         category TEXT NOT NULL,
@@ -116,9 +147,10 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         source_wallet TEXT NOT NULL,
         target_wallet TEXT,
         source_file TEXT,
-        fingerprint TEXT UNIQUE,
+        fingerprint TEXT,
         idempotency_key TEXT,
-        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(user_id, fingerprint)
     )
     """,
     """
@@ -245,6 +277,19 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("debts", "color", "TEXT DEFAULT '#0F766E'"),
     ("debts", "donot_use_wallet", "BOOLEAN DEFAULT 0"),
     ("debts", "installment_months", "INTEGER DEFAULT NULL"),
+    ("accounts", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("wallets", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("categories", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("subcategories", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("category_rules", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("transactions", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("import_logs", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("category_budgets", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("recurring_bills", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("debts", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("debt_payments", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("quarantined_items", "user_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("goals", "user_id", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 _LOCK = threading.RLock()
@@ -451,9 +496,39 @@ def _ensure_remote_turso_schema() -> None:
         existing_cols_by_table[tbl] = {str(r.get("name", "")) for r in res.get("rows", [])}
 
     alter_stmts: list[tuple[str, Sequence[Any]]] = []
+    needs_unique_rebuild = "user_id" not in existing_cols_by_table.get("wallets", set())
     for tbl, col, col_def in CLOUD_ALTER_MIGRATIONS:
         if col not in existing_cols_by_table.get(tbl, set()):
             alter_stmts.append((f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}", ()))
+    if needs_unique_rebuild:
+        rebuild_sqls = (
+            "CREATE TABLE IF NOT EXISTS accounts_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, sort_order INTEGER DEFAULT 0, is_default BOOLEAN DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, name))",
+            "INSERT INTO accounts_v5 (id, user_id, name, sort_order, is_default, created_at) SELECT id, COALESCE(user_id, 1), name, COALESCE(sort_order, 0), COALESCE(is_default, 0), created_at FROM accounts",
+            "DROP TABLE accounts",
+            "ALTER TABLE accounts_v5 RENAME TO accounts",
+            "CREATE TABLE IF NOT EXISTS wallets_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, initial_balance REAL DEFAULT 0.0, is_active BOOLEAN DEFAULT 1, color TEXT DEFAULT '#0F766E', icon TEXT DEFAULT 'wallet', account_id INTEGER DEFAULT 1, exclude_from_balance BOOLEAN DEFAULT 0, is_archived BOOLEAN DEFAULT 0, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, name))",
+            "INSERT INTO wallets_v5 (id, user_id, name, initial_balance, is_active, color, icon, account_id, exclude_from_balance, is_archived, sort_order) SELECT id, COALESCE(user_id, 1), name, COALESCE(initial_balance, 0.0), COALESCE(is_active, 1), COALESCE(color, '#0F766E'), COALESCE(icon, 'wallet'), COALESCE(account_id, 1), COALESCE(exclude_from_balance, 0), COALESCE(is_archived, 0), COALESCE(sort_order, 0) FROM wallets",
+            "DROP TABLE wallets",
+            "ALTER TABLE wallets_v5 RENAME TO wallets",
+            "CREATE TABLE IF NOT EXISTS categories_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, color TEXT DEFAULT '#0F766E', icon TEXT DEFAULT 'tag', type TEXT DEFAULT 'EXPENSE', sort_order INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, name))",
+            "INSERT INTO categories_v5 (id, user_id, name, color, icon, type, sort_order, created_at) SELECT id, COALESCE(user_id, 1), name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'), COALESCE(type, 'EXPENSE'), COALESCE(sort_order, 0), created_at FROM categories",
+            "DROP TABLE categories",
+            "ALTER TABLE categories_v5 RENAME TO categories",
+            "CREATE TABLE IF NOT EXISTS subcategories_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category_id INTEGER, category_name TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, category_name, name))",
+            "INSERT INTO subcategories_v5 (id, user_id, category_id, category_name, name, sort_order) SELECT id, COALESCE(user_id, 1), category_id, category_name, name, COALESCE(sort_order, 0) FROM subcategories",
+            "DROP TABLE subcategories",
+            "ALTER TABLE subcategories_v5 RENAME TO subcategories",
+            "CREATE TABLE IF NOT EXISTS category_budgets_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, UNIQUE(user_id, category, month_key))",
+            "INSERT INTO category_budgets_v5 (id, user_id, category, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending) SELECT id, COALESCE(user_id, 1), category, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0) FROM category_budgets",
+            "DROP TABLE category_budgets",
+            "ALTER TABLE category_budgets_v5 RENAME TO category_budgets",
+            "CREATE TABLE IF NOT EXISTS transactions_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, timestamp DATETIME NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, subcategory TEXT DEFAULT '', amount REAL NOT NULL, currency TEXT DEFAULT 'IDR', memo TEXT DEFAULT '', wallet_raw TEXT NOT NULL, source_wallet TEXT NOT NULL, target_wallet TEXT, source_file TEXT, fingerprint TEXT, idempotency_key TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, fingerprint))",
+            "INSERT INTO transactions_v5 (id, user_id, timestamp, type, category, subcategory, amount, currency, memo, wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key, created_at) SELECT id, COALESCE(user_id, 1), timestamp, type, category, COALESCE(subcategory, ''), amount, COALESCE(currency, 'IDR'), COALESCE(memo, ''), wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key, created_at FROM transactions",
+            "DROP TABLE transactions",
+            "ALTER TABLE transactions_v5 RENAME TO transactions",
+        )
+        for sql in rebuild_sqls:
+            alter_stmts.append((sql, ()))
     if alter_stmts:
         execute_turso_pipeline(alter_stmts)
     with _LOCK:

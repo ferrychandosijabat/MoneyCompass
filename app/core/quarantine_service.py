@@ -11,6 +11,7 @@ from app.database import (
     DEFAULT_DB_PATH,
     compute_fingerprint,
     get_connection,
+    get_current_user_id,
     init_db,
     round_money,
 )
@@ -72,13 +73,14 @@ def create_quarantined_item(
         target_dt = now + timedelta(hours=max(1, int(cool_off_hours)))
     cool_str = target_dt.strftime("%Y-%m-%d %H:%M:%S")
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
-            INSERT INTO quarantined_items (title, amount, category, wallet, cool_off_until, status)
-            VALUES (?, ?, ?, ?, ?, 'PENDING')
+            INSERT INTO quarantined_items (user_id, title, amount, category, wallet, cool_off_until, status)
+            VALUES (?, ?, ?, ?, ?, ?, 'PENDING')
             """,
-            (clean_title, amt, clean_cat, clean_wallet, cool_str),
+            (uid, clean_title, amt, clean_cat, clean_wallet, cool_str),
         )
         row = conn.execute(
             "SELECT * FROM quarantined_items WHERE id = ?", (cur.lastrowid,)
@@ -93,11 +95,12 @@ def list_quarantined_items(
     """List quarantined items optionally filtered by status."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     now = datetime.now()
-    sql = "SELECT * FROM quarantined_items"
-    params: list[Any] = []
+    sql = "SELECT * FROM quarantined_items WHERE user_id = ?"
+    params: list[Any] = [uid]
     if status and status != "ALL":
-        sql += " WHERE status = ?"
+        sql += " AND status = ?"
         params.append(status.upper())
     sql += " ORDER BY CASE status WHEN 'PENDING' THEN 1 WHEN 'APPROVED' THEN 2 ELSE 3 END, cool_off_until ASC, id DESC"
     with get_connection(resolved) as conn:
@@ -121,16 +124,18 @@ def promote_quarantined_item(
         else None
     )
 
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         row = conn.execute(
-            "SELECT * FROM quarantined_items WHERE id = ?", (item_id,)
+            "SELECT * FROM quarantined_items WHERE id = ? AND user_id = ?", (item_id, uid)
         ).fetchone()
         if row is None:
             raise ValueError(f"Quarantined item #{item_id} not found.")
 
         if clean_idem:
             dup_tx = conn.execute(
-                "SELECT id FROM transactions WHERE idempotency_key = ?", (clean_idem,)
+                "SELECT id FROM transactions WHERE user_id = ? AND idempotency_key = ?",
+                (uid, clean_idem),
             ).fetchone()
             if dup_tx is not None:
                 return {
@@ -154,11 +159,13 @@ def promote_quarantined_item(
         memo = f"Karantina disetujui: {row['title']}"
 
         conn.execute(
-            "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active) VALUES (?, 0.0, 1)",
-            (wallet,),
+            "INSERT OR IGNORE INTO wallets (user_id, name, initial_balance, is_active) VALUES (?, ?, 0.0, 1)",
+            (uid, wallet),
         )
         fp = compute_fingerprint(ts_iso, signed_amt, wallet, memo)
-        if conn.execute("SELECT 1 FROM transactions WHERE fingerprint = ?", (fp,)).fetchone():
+        if conn.execute(
+            "SELECT 1 FROM transactions WHERE user_id = ? AND fingerprint = ?", (uid, fp)
+        ).fetchone():
             fp = compute_fingerprint(
                 ts_iso, signed_amt, wallet, f"{memo}#q-{item_id}-{time.time_ns()}"
             )
@@ -166,11 +173,12 @@ def promote_quarantined_item(
         cur_tx = conn.execute(
             """
             INSERT INTO transactions (
-                timestamp, type, category, amount, currency, memo,
+                user_id, timestamp, type, category, amount, currency, memo,
                 wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key
-            ) VALUES (?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
+            ) VALUES (?, ?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
             """,
             (
+                uid,
                 ts_iso,
                 str(row["category"]),
                 signed_amt,
@@ -201,15 +209,17 @@ def dismiss_quarantined_item(
     """Dismiss a quarantined impulse item without creating an Expense."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     now = datetime.now()
     with get_connection(resolved) as conn:
         row = conn.execute(
-            "SELECT * FROM quarantined_items WHERE id = ?", (item_id,)
+            "SELECT * FROM quarantined_items WHERE id = ? AND user_id = ?", (item_id, uid)
         ).fetchone()
         if row is None:
             raise ValueError(f"Quarantined item #{item_id} not found.")
         conn.execute(
-            "UPDATE quarantined_items SET status = 'DISMISSED' WHERE id = ?", (item_id,)
+            "UPDATE quarantined_items SET status = 'DISMISSED' WHERE id = ? AND user_id = ?",
+            (item_id, uid),
         )
         updated = conn.execute(
             "SELECT * FROM quarantined_items WHERE id = ?", (item_id,)
@@ -221,6 +231,9 @@ def delete_quarantined_item(item_id: int, db_path: Path | str | None = None) -> 
     """Delete a quarantined item by ID."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
-        cur = conn.execute("DELETE FROM quarantined_items WHERE id = ?", (item_id,))
+        cur = conn.execute(
+            "DELETE FROM quarantined_items WHERE id = ? AND user_id = ?", (item_id, uid)
+        )
         return cur.rowcount > 0

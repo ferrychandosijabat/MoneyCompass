@@ -7,12 +7,30 @@ import os
 import re
 import sqlite3
 from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from datetime import datetime
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from pathlib import Path
 from typing import Any, Iterator
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
+
+_CURRENT_USER_ID: ContextVar[int] = ContextVar("current_user_id", default=1)
+
+
+def get_current_user_id() -> int:
+    """Return the active user_id for the current request/context (defaults to 1)."""
+    return int(_CURRENT_USER_ID.get() or 1)
+
+
+def set_current_user_id(user_id: int) -> Token[int]:
+    """Bind active user_id to the current request/context."""
+    return _CURRENT_USER_ID.set(int(user_id))
+
+
+def reset_current_user_id(token: Token[int]) -> None:
+    """Restore previous user_id context."""
+    _CURRENT_USER_ID.reset(token)
 
 DEFAULT_PREFERENCES: dict[str, str] = {
     "carry_over": "0",
@@ -422,10 +440,12 @@ def init_db(db_path: Path | str | None = None) -> Path:
         DEFAULT_EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
 
     # Check if an existing populated database needs a pre-migration backup
+    prev_version = 0
     if resolved.exists() and resolved.stat().st_size > 0:
         probe = sqlite3.connect(str(resolved), timeout=5.0)
         try:
             current_ver = int(probe.execute("PRAGMA user_version;").fetchone()[0])
+            prev_version = current_ver
             has_tables = (
                 probe.execute(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='transactions'"
@@ -582,13 +602,26 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
 
-            -- Incremental Money Compass v2.2 tables
+            -- Multi-user accounts table
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                display_name TEXT NOT NULL,
+                secret_hash TEXT NOT NULL DEFAULT '',
+                auth_mode TEXT NOT NULL DEFAULT 'none',
+                role TEXT NOT NULL DEFAULT 'user' CHECK(role IN ('admin', 'user')),
+                is_active BOOLEAN DEFAULT 1,
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+
             CREATE TABLE IF NOT EXISTS accounts (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                name TEXT UNIQUE NOT NULL,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                name TEXT NOT NULL,
                 sort_order INTEGER DEFAULT 0,
                 is_default BOOLEAN DEFAULT 0,
-                created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                UNIQUE(user_id, name)
             );
 
             CREATE TABLE IF NOT EXISTS goals (
@@ -668,23 +701,25 @@ def init_db(db_path: Path | str | None = None) -> Path:
         if "installment_months" not in debt_cols:
             conn.execute("ALTER TABLE debts ADD COLUMN installment_months INTEGER DEFAULT NULL")
 
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (1, "Money Compass v1 core schema"),
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (2, "Money Compass v2 budgets, bills, debts, categories & wallet styles"),
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (3, "Money Compass v2.1 idempotency_key, quarantined_items & schema_migrations"),
-        )
-        conn.execute(
-            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
-            (4, "Money Compass v2.2 multi-account, goals, subcategories, wallet archive/exclude, fix spending & balance rules"),
-        )
-        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
+        # v3.0 multi-user migration: add user_id to all user-scoped tables & rebuild UNIQUE constraints
+        for tbl_uid in (
+            "accounts",
+            "wallets",
+            "transactions",
+            "categories",
+            "subcategories",
+            "category_rules",
+            "category_budgets",
+            "recurring_bills",
+            "debts",
+            "debt_payments",
+            "goals",
+            "quarantined_items",
+            "import_logs",
+        ):
+            t_cols = {r[1] for r in conn.execute(f"PRAGMA table_info({tbl_uid})").fetchall()}
+            if "user_id" not in t_cols:
+                conn.execute(f"ALTER TABLE {tbl_uid} ADD COLUMN user_id INTEGER NOT NULL DEFAULT 1")
 
         cat_cols = {r[1] for r in conn.execute("PRAGMA table_info(categories)").fetchall()}
         migrated_cat_style = False
@@ -729,6 +764,190 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     "UPDATE wallets SET color = ?, icon = ? WHERE id = ?",
                     (def_c, def_i, w_row["id"]),
                 )
+
+        if prev_version < 5:
+            # Rebuild tables that had global UNIQUE constraints so they are scoped per user_id
+            # 1. accounts -> UNIQUE(user_id, name)
+            conn.executescript(
+                """
+                CREATE TABLE IF NOT EXISTS accounts_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    name TEXT NOT NULL,
+                    sort_order INTEGER DEFAULT 0,
+                    is_default BOOLEAN DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, name)
+                );
+                INSERT INTO accounts_v5 (id, user_id, name, sort_order, is_default, created_at)
+                SELECT id, COALESCE(user_id, 1), name, COALESCE(sort_order, 0), COALESCE(is_default, 0), created_at FROM accounts;
+                DROP TABLE accounts;
+                ALTER TABLE accounts_v5 RENAME TO accounts;
+
+                CREATE TABLE IF NOT EXISTS wallets_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    name TEXT NOT NULL,
+                    initial_balance REAL DEFAULT 0.0,
+                    is_active BOOLEAN DEFAULT 1,
+                    color TEXT DEFAULT '#0F766E',
+                    icon TEXT DEFAULT 'wallet',
+                    account_id INTEGER DEFAULT 1,
+                    exclude_from_balance BOOLEAN DEFAULT 0,
+                    is_archived BOOLEAN DEFAULT 0,
+                    sort_order INTEGER DEFAULT 0,
+                    UNIQUE(user_id, name)
+                );
+                INSERT INTO wallets_v5 (id, user_id, name, initial_balance, is_active, color, icon, account_id, exclude_from_balance, is_archived, sort_order)
+                SELECT id, COALESCE(user_id, 1), name, COALESCE(initial_balance, 0.0), COALESCE(is_active, 1),
+                       COALESCE(color, '#0F766E'), COALESCE(icon, 'wallet'), COALESCE(account_id, 1),
+                       COALESCE(exclude_from_balance, 0), COALESCE(is_archived, 0), COALESCE(sort_order, 0)
+                FROM wallets;
+                DROP TABLE wallets;
+                ALTER TABLE wallets_v5 RENAME TO wallets;
+
+                CREATE TABLE IF NOT EXISTS categories_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    name TEXT NOT NULL,
+                    color TEXT DEFAULT '#0F766E',
+                    icon TEXT DEFAULT 'tag',
+                    type TEXT DEFAULT 'EXPENSE',
+                    sort_order INTEGER DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, name)
+                );
+                INSERT INTO categories_v5 (id, user_id, name, color, icon, type, sort_order, created_at)
+                SELECT id, COALESCE(user_id, 1), name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'),
+                       COALESCE(type, 'EXPENSE'), COALESCE(sort_order, 0), created_at
+                FROM categories;
+                DROP TABLE categories;
+                ALTER TABLE categories_v5 RENAME TO categories;
+
+                CREATE TABLE IF NOT EXISTS subcategories_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    category_id INTEGER,
+                    category_name TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    sort_order INTEGER DEFAULT 0,
+                    UNIQUE(user_id, category_name, name)
+                );
+                INSERT INTO subcategories_v5 (id, user_id, category_id, category_name, name, sort_order)
+                SELECT id, COALESCE(user_id, 1), category_id, category_name, name, COALESCE(sort_order, 0)
+                FROM subcategories;
+                DROP TABLE subcategories;
+                ALTER TABLE subcategories_v5 RENAME TO subcategories;
+                CREATE INDEX IF NOT EXISTS idx_subcategories_cat ON subcategories(category_name);
+
+                CREATE TABLE IF NOT EXISTS category_budgets_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    category TEXT NOT NULL,
+                    month_key TEXT NOT NULL,
+                    limit_amount REAL NOT NULL CHECK(limit_amount > 0),
+                    rollover_enabled BOOLEAN DEFAULT 0,
+                    name TEXT DEFAULT '',
+                    color TEXT DEFAULT '#0F766E',
+                    period TEXT DEFAULT 'MONTHLY',
+                    day_of_month INTEGER DEFAULT 1,
+                    is_fix_spending BOOLEAN DEFAULT 0,
+                    UNIQUE(user_id, category, month_key)
+                );
+                INSERT INTO category_budgets_v5 (id, user_id, category, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending)
+                SELECT id, COALESCE(user_id, 1), category, month_key, limit_amount, COALESCE(rollover_enabled, 0),
+                       COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
+                       COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0)
+                FROM category_budgets;
+                DROP TABLE category_budgets;
+                ALTER TABLE category_budgets_v5 RENAME TO category_budgets;
+                CREATE INDEX IF NOT EXISTS idx_budgets_month ON category_budgets(month_key);
+
+                CREATE TABLE IF NOT EXISTS transactions_v5 (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    timestamp DATETIME NOT NULL,
+                    type TEXT NOT NULL CHECK(type IN ('Expense', 'Income', 'Transfer')),
+                    category TEXT NOT NULL,
+                    subcategory TEXT DEFAULT '',
+                    amount REAL NOT NULL,
+                    currency TEXT DEFAULT 'IDR',
+                    memo TEXT DEFAULT '',
+                    wallet_raw TEXT NOT NULL,
+                    source_wallet TEXT NOT NULL,
+                    target_wallet TEXT,
+                    source_file TEXT,
+                    fingerprint TEXT,
+                    idempotency_key TEXT,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, fingerprint)
+                );
+                INSERT INTO transactions_v5 (id, user_id, timestamp, type, category, subcategory, amount, currency, memo, wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key, created_at)
+                SELECT id, COALESCE(user_id, 1), timestamp, type, category, COALESCE(subcategory, ''), amount,
+                       COALESCE(currency, 'IDR'), COALESCE(memo, ''), wallet_raw, source_wallet, target_wallet,
+                       source_file, fingerprint, idempotency_key, created_at
+                FROM transactions;
+                DROP TABLE transactions;
+                ALTER TABLE transactions_v5 RENAME TO transactions;
+                CREATE INDEX IF NOT EXISTS idx_tx_timestamp ON transactions(timestamp);
+                CREATE INDEX IF NOT EXISTS idx_tx_type ON transactions(type);
+                CREATE INDEX IF NOT EXISTS idx_tx_source_wallet ON transactions(source_wallet);
+                CREATE INDEX IF NOT EXISTS idx_tx_target_wallet ON transactions(target_wallet);
+                CREATE INDEX IF NOT EXISTS idx_tx_user_id ON transactions(user_id);
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_idempotency_key
+                ON transactions(user_id, idempotency_key)
+                WHERE idempotency_key IS NOT NULL AND idempotency_key != '';
+                """
+            )
+            conn.execute("DROP INDEX IF EXISTS idx_debt_payments_idempotency_key")
+            conn.execute(
+                """
+                CREATE UNIQUE INDEX IF NOT EXISTS idx_debt_payments_idempotency_key
+                ON debt_payments(user_id, idempotency_key)
+                WHERE idempotency_key IS NOT NULL AND idempotency_key != ''
+                """
+            )
+
+        # Seed default admin user (id=1) if users table is empty
+        user_count = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        if user_count == 0:
+            legacy_hash_row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'auth_secret_hash'"
+            ).fetchone()
+            legacy_mode_row = conn.execute(
+                "SELECT value FROM app_settings WHERE key = 'auth_mode'"
+            ).fetchone()
+            l_hash = str(legacy_hash_row["value"]) if legacy_hash_row else ""
+            l_mode = str(legacy_mode_row["value"]) if legacy_mode_row else "none"
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO users (id, username, display_name, secret_hash, auth_mode, role, is_active)
+                VALUES (1, 'ferry', 'Ferry', ?, ?, 'admin', 1)
+                """,
+                (l_hash, l_mode),
+            )
+
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (1, "Money Compass v1 core schema"),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (2, "Money Compass v2 budgets, bills, debts, categories & wallet styles"),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (3, "Money Compass v2.1 idempotency_key, quarantined_items & schema_migrations"),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (4, "Money Compass v2.2 multi-account, goals, subcategories, wallet archive/exclude, fix spending & balance rules"),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",
+            (5, "Money Compass v3 multi-user isolation (users table & user_id scoping)"),
+        )
+        conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION};")
 
         account_count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
         if account_count == 0:
@@ -797,11 +1016,17 @@ def compute_fingerprint(
 
 
 def _ensure_wallets_exist(conn: sqlite3.Connection, wallet_names: set[str]) -> None:
+    uid = get_current_user_id()
+    acc_row = conn.execute(
+        "SELECT id FROM accounts WHERE user_id = ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
+        (uid,),
+    ).fetchone()
+    default_acc_id = int(acc_row["id"]) if acc_row else 1
     for name in sorted(w for w in wallet_names if w):
         def_c, def_i = default_wallet_style(name)
         conn.execute(
-            "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active, color, icon) VALUES (?, 0.0, 1, ?, ?)",
-            (name, def_c, def_i),
+            "INSERT OR IGNORE INTO wallets (user_id, name, initial_balance, is_active, color, icon, account_id) VALUES (?, ?, 0.0, 1, ?, ?, ?)",
+            (uid, name, def_c, def_i, default_acc_id),
         )
 
 
@@ -841,16 +1066,18 @@ def _upsert_attachment_in_conn(
 def get_transaction_attachment(
     tx_id: int, db_path: Path | str | None = None
 ) -> dict[str, Any] | None:
-    """Return the receipt attachment row for a transaction, or None if absent."""
+    """Return the receipt attachment row for a transaction owned by current user, or None."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         row = conn.execute(
             """
-            SELECT id, transaction_id, filename, mime_type, data_url, created_at
-            FROM transaction_attachments
-            WHERE transaction_id = ?
+            SELECT a.id, a.transaction_id, a.filename, a.mime_type, a.data_url, a.created_at
+            FROM transaction_attachments a
+            JOIN transactions t ON t.id = a.transaction_id
+            WHERE a.transaction_id = ? AND t.user_id = ?
             """,
-            (int(tx_id),),
+            (int(tx_id), uid),
         ).fetchone()
     return dict(row) if row is not None else None
 
@@ -864,10 +1091,11 @@ def upsert_transaction_attachment(
 ) -> dict[str, Any]:
     """Attach or replace a receipt image on an existing transaction."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean_url = _validate_attachment_data_url(data_url)
     with get_connection(db_path) as conn:
         exists = conn.execute(
-            "SELECT 1 FROM transactions WHERE id = ?", (int(tx_id),)
+            "SELECT 1 FROM transactions WHERE id = ? AND user_id = ?", (int(tx_id), uid)
         ).fetchone()
         if exists is None:
             raise ValueError("Transaction not found.")
@@ -888,10 +1116,15 @@ def delete_transaction_attachment(
 ) -> bool:
     """Remove the receipt attachment from a transaction."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         cur = conn.execute(
-            "DELETE FROM transaction_attachments WHERE transaction_id = ?",
-            (int(tx_id),),
+            """
+            DELETE FROM transaction_attachments
+            WHERE transaction_id = ?
+              AND EXISTS (SELECT 1 FROM transactions t WHERE t.id = ? AND t.user_id = ?)
+            """,
+            (int(tx_id), int(tx_id), uid),
         )
     return cur.rowcount > 0
 
@@ -904,6 +1137,7 @@ def insert_transactions(
 ) -> tuple[int, int]:
     """Insert normalized transaction rows into SQLite and log the import batch."""
     init_db(db_path)
+    uid = get_current_user_id()
     inserted = 0
     skipped = 0
     seen_wallets: set[str] = set()
@@ -934,7 +1168,8 @@ def insert_transactions(
 
             if idem_key:
                 dup_idem = conn.execute(
-                    "SELECT 1 FROM transactions WHERE idempotency_key = ?", (idem_key,)
+                    "SELECT 1 FROM transactions WHERE user_id = ? AND idempotency_key = ?",
+                    (uid, idem_key),
                 ).fetchone()
                 if dup_idem is not None:
                     skipped += 1
@@ -952,12 +1187,13 @@ def insert_transactions(
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO transactions (
-                    timestamp, type, category, amount, currency, memo,
+                    user_id, timestamp, type, category, amount, currency, memo,
                     wallet_raw, source_wallet, target_wallet, source_file, fingerprint,
                     idempotency_key, subcategory
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     timestamp_iso,
                     tx_type,
                     category,
@@ -989,10 +1225,10 @@ def insert_transactions(
         _ensure_wallets_exist(conn, seen_wallets)
         conn.execute(
             """
-            INSERT INTO import_logs (filename, source_type, imported_count, skipped_count)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO import_logs (user_id, filename, source_type, imported_count, skipped_count)
+            VALUES (?, ?, ?, ?, ?)
             """,
-            (source_file, source_type, inserted, skipped),
+            (uid, source_file, source_type, inserted, skipped),
         )
 
     return inserted, skipped
@@ -1010,8 +1246,9 @@ def fetch_transactions(
 ) -> list[dict[str, Any]]:
     """Query transactions ordered newest-first with stable tie ordering."""
     init_db(db_path)
-    clauses: list[str] = []
-    params: list[Any] = []
+    uid = get_current_user_id()
+    clauses: list[str] = ["user_id = ?"]
+    params: list[Any] = [uid]
 
     if start_dt:
         clauses.append("timestamp >= ?")
@@ -1024,10 +1261,10 @@ def fetch_transactions(
         params.extend([wallet, wallet])
     if account_id is not None:
         clauses.append(
-            "(source_wallet IN (SELECT name FROM wallets WHERE COALESCE(account_id, 1) = ?) "
-            "OR target_wallet IN (SELECT name FROM wallets WHERE COALESCE(account_id, 1) = ?))"
+            "(source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?) "
+            "OR target_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?))"
         )
-        params.extend([int(account_id), int(account_id)])
+        params.extend([uid, int(account_id), uid, int(account_id)])
     if tx_type and tx_type != "Semua":
         clauses.append("type = ?")
         params.append(tx_type)
@@ -1078,9 +1315,10 @@ def update_transaction(
 ) -> bool:
     """Update a transaction row and recompute normalized wallet split and fingerprint."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         existing = conn.execute(
-            "SELECT * FROM transactions WHERE id = ?", (tx_id,)
+            "SELECT * FROM transactions WHERE id = ? AND user_id = ?", (tx_id, uid)
         ).fetchone()
         if existing is None:
             return False
@@ -1168,14 +1406,19 @@ def _recalc_debt_in_conn(conn: sqlite3.Connection, debt_id: int) -> None:
 def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
     """Delete a transaction by ID and safely unlink/recalc any linked debt_payments."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         linked = conn.execute(
-            "SELECT id, debt_id FROM debt_payments WHERE transaction_id = ?", (tx_id,)
+            "SELECT id, debt_id FROM debt_payments WHERE transaction_id = ? AND user_id = ?",
+            (tx_id, uid),
         ).fetchall()
-        conn.execute(
-            "DELETE FROM transaction_attachments WHERE transaction_id = ?", (tx_id,)
+        cur = conn.execute(
+            "DELETE FROM transactions WHERE id = ? AND user_id = ?", (tx_id, uid)
         )
-        cur = conn.execute("DELETE FROM transactions WHERE id = ?", (tx_id,))
+        if cur.rowcount > 0:
+            conn.execute(
+                "DELETE FROM transaction_attachments WHERE transaction_id = ?", (tx_id,)
+            )
         if cur.rowcount > 0 and linked:
             affected_debts = {int(r["debt_id"]) for r in linked}
             conn.execute(
@@ -1195,8 +1438,9 @@ def fetch_wallets(
 ) -> list[dict[str, Any]]:
     """Return configured wallets ordered by sort_order then id."""
     init_db(db_path)
-    clauses: list[str] = []
-    params: list[Any] = []
+    uid = get_current_user_id()
+    clauses: list[str] = ["user_id = ?"]
+    params: list[Any] = [uid]
     if active_only:
         clauses.append("is_active = 1 AND COALESCE(is_archived, 0) = 0")
     elif not include_archived:
@@ -1204,7 +1448,7 @@ def fetch_wallets(
     if account_id is not None:
         clauses.append("COALESCE(account_id, 1) = ?")
         params.append(int(account_id))
-    where_sql = f" WHERE {' AND '.join(clauses)}" if clauses else ""
+    where_sql = f" WHERE {' AND '.join(clauses)}"
     sql = (
         "SELECT id, name, initial_balance, is_active, "
         "COALESCE(color, '#0F766E') AS color, COALESCE(icon, 'wallet') AS icon, "
@@ -1242,6 +1486,7 @@ def upsert_wallet(
 ) -> None:
     """Create or update a wallet with optional color, icon, account, archive, exclude & order."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Wallet name cannot be empty.")
@@ -1256,28 +1501,37 @@ def upsert_wallet(
                    COALESCE(exclude_from_balance, 0) AS exclude_from_balance,
                    COALESCE(is_archived, 0) AS is_archived,
                    COALESCE(sort_order, 0) AS sort_order
-            FROM wallets WHERE name = ?
+            FROM wallets WHERE user_id = ? AND name = ?
             """,
-            (clean_name,),
+            (uid, clean_name),
         ).fetchone()
         if existing is None:
+            acc_default_row = conn.execute(
+                "SELECT id FROM accounts WHERE user_id = ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
+                (uid,),
+            ).fetchone()
+            fallback_acc = int(acc_default_row["id"]) if acc_default_row else 1
             max_order = int(
-                conn.execute("SELECT COALESCE(MAX(sort_order), -1) FROM wallets").fetchone()[0]
+                conn.execute(
+                    "SELECT COALESCE(MAX(sort_order), -1) FROM wallets WHERE user_id = ?",
+                    (uid,),
+                ).fetchone()[0]
             )
             conn.execute(
                 """
                 INSERT INTO wallets (
-                    name, initial_balance, is_active, color, icon,
+                    user_id, name, initial_balance, is_active, color, icon,
                     account_id, exclude_from_balance, is_archived, sort_order
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
+                    uid,
                     clean_name,
                     float(initial_balance),
                     int(bool(is_active)),
                     res_color,
                     res_icon,
-                    int(account_id) if account_id is not None else 1,
+                    int(account_id) if account_id is not None else fallback_acc,
                     int(bool(exclude_from_balance)) if exclude_from_balance is not None else 0,
                     int(bool(is_archived)) if is_archived is not None else 0,
                     int(sort_order) if sort_order is not None else max_order + 1,
@@ -1341,6 +1595,7 @@ def update_wallet(
 ) -> None:
     """Update wallet initial balance, active flag, style, account, archive, exclude & order."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         existing = conn.execute(
             """
@@ -1348,9 +1603,9 @@ def update_wallet(
                    COALESCE(exclude_from_balance, 0) AS exclude_from_balance,
                    COALESCE(is_archived, 0) AS is_archived,
                    COALESCE(sort_order, 0) AS sort_order
-            FROM wallets WHERE id = ?
+            FROM wallets WHERE id = ? AND user_id = ?
             """,
-            (wallet_id,),
+            (wallet_id, uid),
         ).fetchone()
         if existing is None:
             return
@@ -1400,30 +1655,38 @@ def update_wallet(
 def reorder_wallets(ordered_ids: list[int], db_path: Path | str | None = None) -> None:
     """Persist wallet display order, placing unlisted wallets after ordered_ids."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         ordered_int = [int(wid) for wid in ordered_ids]
         ordered_set = set(ordered_int)
         all_ids = [
             int(r[0])
             for r in conn.execute(
-                "SELECT id FROM wallets ORDER BY COALESCE(sort_order, 0) ASC, id ASC"
+                "SELECT id FROM wallets WHERE user_id = ? ORDER BY COALESCE(sort_order, 0) ASC, id ASC",
+                (uid,),
             ).fetchall()
         ]
         full_order = ordered_int + [wid for wid in all_ids if wid not in ordered_set]
         for idx, wid in enumerate(full_order):
-            conn.execute("UPDATE wallets SET sort_order = ? WHERE id = ?", (idx, wid))
+            conn.execute(
+                "UPDATE wallets SET sort_order = ? WHERE id = ? AND user_id = ?",
+                (idx, wid, uid),
+            )
 
 
 def fetch_category_rules(db_path: Path | str | None = None) -> list[dict[str, Any]]:
     """Fetch category rules ordered by priority descending."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         rows = conn.execute(
             """
             SELECT id, keyword, match_type, target_category, target_type, priority
             FROM category_rules
+            WHERE user_id = ?
             ORDER BY priority DESC, id ASC
-            """
+            """,
+            (uid,),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1438,6 +1701,7 @@ def add_category_rule(
 ) -> int:
     """Add a new local categorization rule."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean_kw = keyword.strip()
     clean_cat = target_category.strip()
     if not clean_kw or not clean_cat:
@@ -1446,10 +1710,10 @@ def add_category_rule(
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO category_rules (keyword, match_type, target_category, target_type, priority)
-            VALUES (?, ?, ?, ?, ?)
+            INSERT INTO category_rules (user_id, keyword, match_type, target_category, target_type, priority)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (clean_kw, match_type, clean_cat, clean_tt, int(priority)),
+            (uid, clean_kw, match_type, clean_cat, clean_tt, int(priority)),
         )
         return int(cur.lastrowid)
 
@@ -1465,23 +1729,27 @@ def update_category_rule(
 ) -> None:
     """Update an existing category rule."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean_tt = target_type.strip() if target_type and target_type.strip() else None
     with get_connection(db_path) as conn:
         conn.execute(
             """
             UPDATE category_rules
             SET keyword = ?, match_type = ?, target_category = ?, target_type = ?, priority = ?
-            WHERE id = ?
+            WHERE id = ? AND user_id = ?
             """,
-            (keyword.strip(), match_type, target_category.strip(), clean_tt, int(priority), rule_id),
+            (keyword.strip(), match_type, target_category.strip(), clean_tt, int(priority), rule_id, uid),
         )
 
 
 def delete_category_rule(rule_id: int, db_path: Path | str | None = None) -> None:
     """Delete a category rule by ID."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
-        conn.execute("DELETE FROM category_rules WHERE id = ?", (rule_id,))
+        conn.execute(
+            "DELETE FROM category_rules WHERE id = ? AND user_id = ?", (rule_id, uid)
+        )
 
 
 def fetch_import_logs(
@@ -1489,25 +1757,28 @@ def fetch_import_logs(
 ) -> list[dict[str, Any]]:
     """Fetch recent import log entries."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         rows = conn.execute(
             """
             SELECT id, filename, source_type, imported_count, skipped_count, created_at
             FROM import_logs
+            WHERE user_id = ?
             ORDER BY id DESC
             LIMIT ?
             """,
-            (limit,),
+            (uid, limit),
         ).fetchall()
     return [dict(r) for r in rows]
 
 
 def reset_transactions(db_path: Path | str | None = None) -> None:
-    """Delete all transactions and import logs while preserving wallets and rules."""
+    """Delete all transactions and import logs for current user while preserving wallets and rules."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
-        conn.execute("DELETE FROM transactions")
-        conn.execute("DELETE FROM import_logs")
+        conn.execute("DELETE FROM transactions WHERE user_id = ?", (uid,))
+        conn.execute("DELETE FROM import_logs WHERE user_id = ?", (uid,))
 
 
 def fetch_known_categories(
@@ -1516,17 +1787,18 @@ def fetch_known_categories(
 ) -> list[str]:
     """Return sorted distinct categories across transactions, rules, budgets, and bills (with 'Others' last)."""
     init_db(db_path)
+    uid = get_current_user_id()
     found: set[str] = {"Others"}
     queries = (
-        "SELECT DISTINCT category AS cat FROM transactions WHERE TRIM(category) != ''",
-        "SELECT DISTINCT target_category AS cat FROM category_rules WHERE TRIM(target_category) != ''",
-        "SELECT DISTINCT category AS cat FROM category_budgets WHERE TRIM(category) != ''",
-        "SELECT DISTINCT category AS cat FROM recurring_bills WHERE TRIM(category) != ''",
-        "SELECT DISTINCT name AS cat FROM categories WHERE TRIM(name) != ''",
+        "SELECT DISTINCT category AS cat FROM transactions WHERE user_id = ? AND TRIM(category) != ''",
+        "SELECT DISTINCT target_category AS cat FROM category_rules WHERE user_id = ? AND TRIM(target_category) != ''",
+        "SELECT DISTINCT category AS cat FROM category_budgets WHERE user_id = ? AND TRIM(category) != ''",
+        "SELECT DISTINCT category AS cat FROM recurring_bills WHERE user_id = ? AND TRIM(category) != ''",
+        "SELECT DISTINCT name AS cat FROM categories WHERE user_id = ? AND TRIM(name) != ''",
     )
     with get_connection(db_path) as conn:
         for sql in queries:
-            for row in conn.execute(sql).fetchall():
+            for row in conn.execute(sql, (uid,)).fetchall():
                 val = str(row["cat"]).strip()
                 if val:
                     found.add(val)
@@ -1566,6 +1838,7 @@ def _default_category_type(name: str) -> str:
 def fetch_custom_categories(db_path: Path | str | None = None) -> list[dict[str, Any]]:
     """Return categories stored with custom metadata ordered by sort_order then name."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         rows = conn.execute(
             """
@@ -1575,8 +1848,10 @@ def fetch_custom_categories(db_path: Path | str | None = None) -> list[dict[str,
                    COALESCE(sort_order, 0) AS sort_order,
                    created_at
             FROM categories
+            WHERE user_id = ?
             ORDER BY COALESCE(sort_order, 0) ASC, LOWER(name) ASC
-            """
+            """,
+            (uid,),
         ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1612,21 +1887,22 @@ def upsert_category(
             raise ValueError("Tipe kategori harus 'EXPENSE' atau 'INCOME'.")
         res_type = ct
 
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         existing = conn.execute(
             """
             SELECT id, color, icon, COALESCE(type, 'EXPENSE') AS type,
                    COALESCE(sort_order, 0) AS sort_order
-            FROM categories WHERE LOWER(name) = LOWER(?)
+            FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)
             """,
-            (canonical,),
+            (uid, canonical),
         ).fetchone()
         if existing is None:
             final_type = res_type or def_t
             final_order = int(sort_order) if sort_order is not None else 0
             conn.execute(
-                "INSERT INTO categories (name, color, icon, type, sort_order) VALUES (?, ?, ?, ?, ?)",
-                (canonical, res_color, res_icon, final_type, final_order),
+                "INSERT INTO categories (user_id, name, color, icon, type, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
+                (uid, canonical, res_color, res_icon, final_type, final_order),
             )
             final_color, final_icon = res_color, res_icon
         else:
@@ -1689,24 +1965,27 @@ def fetch_subcategories(
 ) -> list[dict[str, Any]]:
     """Fetch subcategories optionally filtered by parent category_name."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         if category_name and category_name.strip():
             rows = conn.execute(
                 """
                 SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
                 FROM subcategories
-                WHERE LOWER(category_name) = LOWER(?)
+                WHERE user_id = ? AND LOWER(category_name) = LOWER(?)
                 ORDER BY COALESCE(sort_order, 0) ASC, id ASC
                 """,
-                (category_name.strip(),),
+                (uid, category_name.strip()),
             ).fetchall()
         else:
             rows = conn.execute(
                 """
                 SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
                 FROM subcategories
+                WHERE user_id = ?
                 ORDER BY LOWER(category_name) ASC, COALESCE(sort_order, 0) ASC, id ASC
-                """
+                """,
+                (uid,),
             ).fetchall()
     return [dict(r) for r in rows]
 
@@ -1719,31 +1998,33 @@ def create_subcategory(
 ) -> dict[str, Any]:
     """Create a subcategory under a parent category."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean_cat = (category_name or "").strip()
     clean_sub = (name or "").strip()
     if not clean_cat or not clean_sub:
         raise ValueError("Nama kategori dan subkategori wajib diisi.")
     with get_connection(db_path) as conn:
         cat_row = conn.execute(
-            "SELECT id, name FROM categories WHERE LOWER(name) = LOWER(?)", (clean_cat,)
+            "SELECT id, name FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)",
+            (uid, clean_cat),
         ).fetchone()
         cat_id = int(cat_row["id"]) if cat_row is not None else None
         canonical_cat = str(cat_row["name"]) if cat_row is not None else clean_cat
         conn.execute(
             """
-            INSERT INTO subcategories (category_id, category_name, name, sort_order)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(category_name, name) DO UPDATE SET sort_order = excluded.sort_order
+            INSERT INTO subcategories (user_id, category_id, category_name, name, sort_order)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, category_name, name) DO UPDATE SET sort_order = excluded.sort_order
             """,
-            (cat_id, canonical_cat, clean_sub, int(sort_order)),
+            (uid, cat_id, canonical_cat, clean_sub, int(sort_order)),
         )
         row = conn.execute(
             """
             SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
             FROM subcategories
-            WHERE category_name = ? AND name = ?
+            WHERE user_id = ? AND category_name = ? AND name = ?
             """,
-            (canonical_cat, clean_sub),
+            (uid, canonical_cat, clean_sub),
         ).fetchone()
     return dict(row)
 
@@ -1756,17 +2037,18 @@ def update_subcategory(
 ) -> dict[str, Any] | None:
     """Update name or sort_order of an existing subcategory."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         existing = conn.execute(
-            "SELECT * FROM subcategories WHERE id = ?", (sub_id,)
+            "SELECT * FROM subcategories WHERE id = ? AND user_id = ?", (sub_id, uid)
         ).fetchone()
         if existing is None:
             return None
         new_name = name.strip() if name is not None and name.strip() else str(existing["name"])
         new_order = int(sort_order) if sort_order is not None else int(existing["sort_order"] or 0)
         conn.execute(
-            "UPDATE subcategories SET name = ?, sort_order = ? WHERE id = ?",
-            (new_name, new_order, sub_id),
+            "UPDATE subcategories SET name = ?, sort_order = ? WHERE id = ? AND user_id = ?",
+            (new_name, new_order, sub_id, uid),
         )
         row = conn.execute(
             "SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order FROM subcategories WHERE id = ?",
@@ -1778,19 +2060,24 @@ def update_subcategory(
 def delete_subcategory(sub_id: int, db_path: Path | str | None = None) -> bool:
     """Delete a subcategory by ID."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
-        cur = conn.execute("DELETE FROM subcategories WHERE id = ?", (sub_id,))
+        cur = conn.execute(
+            "DELETE FROM subcategories WHERE id = ? AND user_id = ?", (sub_id, uid)
+        )
         return cur.rowcount > 0
 
 
 def fetch_category_styles(db_path: Path | str | None = None) -> dict[str, dict[str, str]]:
     """Return {category_name: {'color': hex, 'icon': icon_id}} for all known categories."""
     init_db(db_path)
+    uid = get_current_user_id()
     known = fetch_known_categories(include_transfer=False, db_path=db_path)
     overrides: dict[str, tuple[str, str]] = {}
     with get_connection(db_path) as conn:
         for row in conn.execute(
-            "SELECT name, COALESCE(color, '') AS color, COALESCE(icon, '') AS icon FROM categories"
+            "SELECT name, COALESCE(color, '') AS color, COALESCE(icon, '') AS icon FROM categories WHERE user_id = ?",
+            (uid,),
         ).fetchall():
             overrides[str(row["name"]).strip().lower()] = (
                 str(row["color"]).strip(),
@@ -1815,14 +2102,16 @@ def fetch_categories_with_stats(
 ) -> list[dict[str, Any]]:
     """Return all known categories enriched with color, icon, transaction totals, and rule counts."""
     init_db(db_path)
+    uid = get_current_user_id()
     known = fetch_known_categories(include_transfer=False, db_path=db_path)
     styles = fetch_category_styles(db_path=db_path)
 
-    tx_clauses = ["type IN ('Expense', 'Income')"]
-    tx_params: list[Any] = []
+    tx_clauses = ["user_id = ?", "type IN ('Expense', 'Income')"]
+    tx_params: list[Any] = [uid]
     if start_dt:
         tx_clauses.append("timestamp >= ?")
-        tx_params.append(start_dt)
+        params_add = start_dt
+        tx_params.append(params_add)
     if end_dt:
         tx_clauses.append("timestamp <= ?")
         tx_params.append(end_dt)
@@ -1838,7 +2127,9 @@ def fetch_categories_with_stats(
             """
             SELECT name, COALESCE(type, '') AS type, COALESCE(sort_order, 0) AS sort_order
             FROM categories
-            """
+            WHERE user_id = ?
+            """,
+            (uid,),
         ).fetchall():
             meta_by_cat[str(r["name"]).strip().lower()] = {
                 "type": str(r["type"]).strip().upper(),
@@ -1849,8 +2140,10 @@ def fetch_categories_with_stats(
             """
             SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
             FROM subcategories
+            WHERE user_id = ?
             ORDER BY COALESCE(sort_order, 0) ASC, id ASC
-            """
+            """,
+            (uid,),
         ).fetchall():
             ck = str(r["category_name"]).strip().lower()
             subs_by_cat.setdefault(ck, []).append(dict(r))
@@ -1877,8 +2170,10 @@ def fetch_categories_with_stats(
             """
             SELECT LOWER(TRIM(target_category)) AS cat_key, COUNT(*) AS cnt
             FROM category_rules
+            WHERE user_id = ?
             GROUP BY LOWER(TRIM(target_category))
-            """
+            """,
+            (uid,),
         ).fetchall()
         for r in rule_rows:
             rule_counts[str(r["cat_key"])] = int(r["cnt"])
@@ -1924,20 +2219,24 @@ def fetch_categories_with_stats(
 def delete_category(name: str, db_path: Path | str | None = None) -> dict[str, Any]:
     """Delete a custom category and its matching rules while keeping historical transactions safe."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean = (name or "").strip()
     if not clean or clean.lower() in ("others", "transfer"):
         raise ValueError("Kategori bawaan 'Others' dan 'Transfer' tidak dapat dihapus.")
 
     with get_connection(db_path) as conn:
-        conn.execute("DELETE FROM categories WHERE LOWER(name) = LOWER(?)", (clean,))
         conn.execute(
-            "DELETE FROM category_rules WHERE LOWER(target_category) = LOWER(?)",
-            (clean,),
+            "DELETE FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)",
+            (uid, clean),
+        )
+        conn.execute(
+            "DELETE FROM category_rules WHERE user_id = ? AND LOWER(target_category) = LOWER(?)",
+            (uid, clean),
         )
         tx_cnt = int(
             conn.execute(
-                "SELECT COUNT(*) FROM transactions WHERE LOWER(category) = LOWER(?)",
-                (clean,),
+                "SELECT COUNT(*) FROM transactions WHERE user_id = ? AND LOWER(category) = LOWER(?)",
+                (uid, clean),
             ).fetchone()[0]
         )
     return {"deleted": True, "in_use_transactions": tx_cnt}
@@ -1946,17 +2245,18 @@ def delete_category(name: str, db_path: Path | str | None = None) -> dict[str, A
 def delete_wallet(wallet_id: int, db_path: Path | str | None = None) -> bool:
     """Delete an unused wallet; refuse deletion if transactions reference it."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         row = conn.execute(
-            "SELECT id, name FROM wallets WHERE id = ?", (wallet_id,)
+            "SELECT id, name FROM wallets WHERE id = ? AND user_id = ?", (wallet_id, uid)
         ).fetchone()
         if row is None:
             return False
         wallet_name = str(row["name"])
         tx_cnt = int(
             conn.execute(
-                "SELECT COUNT(*) FROM transactions WHERE source_wallet = ? OR target_wallet = ?",
-                (wallet_name, wallet_name),
+                "SELECT COUNT(*) FROM transactions WHERE user_id = ? AND (source_wallet = ? OR target_wallet = ?)",
+                (uid, wallet_name, wallet_name),
             ).fetchone()[0]
         )
         if tx_cnt > 0:
@@ -1964,7 +2264,7 @@ def delete_wallet(wallet_id: int, db_path: Path | str | None = None) -> bool:
                 f"Dompet '{wallet_name}' sudah memiliki {tx_cnt} transaksi. "
                 "Nonaktifkan saja agar riwayat saldo tetap akurat."
             )
-        conn.execute("DELETE FROM wallets WHERE id = ?", (wallet_id,))
+        conn.execute("DELETE FROM wallets WHERE id = ? AND user_id = ?", (wallet_id, uid))
     return True
 
 
@@ -2005,14 +2305,29 @@ def delete_app_setting(key: str, db_path: Path | str | None = None) -> None:
         conn.execute("DELETE FROM app_settings WHERE key = ?", (key,))
 
 
+def _scoped_pref_key(key: str, uid: int | None = None) -> str:
+    active_uid = get_current_user_id() if uid is None else int(uid)
+    if active_uid <= 1 or key in _SENSITIVE_SETTING_KEYS:
+        return key
+    return f"u{active_uid}:{key}"
+
+
 def get_preferences(db_path: Path | str | None = None) -> dict[str, Any]:
     """Return all user configuration preferences merged with defaults (excluding auth secrets)."""
     init_db(db_path)
+    uid = get_current_user_id()
     raw: dict[str, str] = dict(DEFAULT_PREFERENCES)
+    prefix = f"u{uid}:" if uid > 1 else ""
     with get_connection(db_path) as conn:
         for row in conn.execute("SELECT key, value FROM app_settings").fetchall():
             k = str(row["key"])
             if k in _SENSITIVE_SETTING_KEYS:
+                continue
+            if uid > 1:
+                if not k.startswith(prefix):
+                    continue
+                k = k[len(prefix):]
+            elif k.startswith("u") and ":" in k:
                 continue
             raw[k] = str(row["value"])
 
@@ -2043,6 +2358,7 @@ def update_preferences(
 ) -> dict[str, Any]:
     """Persist user configuration preferences into app_settings (never touches auth keys)."""
     init_db(db_path)
+    uid = get_current_user_id()
     bool_keys = {"carry_over", "ignore_future_balance", "smart_reminder"}
     allowed_keys = set(DEFAULT_PREFERENCES.keys())
     with get_connection(db_path) as conn:
@@ -2060,6 +2376,7 @@ def update_preferences(
                 val_str = raw_acc if raw_acc in ("teal", "blue", "indigo", "emerald", "violet", "rose", "amber") else "teal"
             else:
                 val_str = str(v).strip()
+            scoped_k = _scoped_pref_key(k, uid)
             conn.execute(
                 """
                 INSERT INTO app_settings (key, value, updated_at)
@@ -2068,22 +2385,25 @@ def update_preferences(
                     value = excluded.value,
                     updated_at = CURRENT_TIMESTAMP
                 """,
-                (k, val_str),
+                (scoped_k, val_str),
             )
     return get_preferences(db_path=db_path)
 
 
 def fetch_accounts(db_path: Path | str | None = None) -> list[dict[str, Any]]:
-    """List all accounts ordered by sort_order then id."""
+    """List all accounts for current user ordered by sort_order then id."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         rows = conn.execute(
             """
             SELECT id, name, COALESCE(sort_order, 0) AS sort_order,
                    COALESCE(is_default, 0) AS is_default, created_at
             FROM accounts
+            WHERE user_id = ?
             ORDER BY COALESCE(sort_order, 0) ASC, id ASC
-            """
+            """,
+            (uid,),
         ).fetchall()
     return [
         {
@@ -2102,20 +2422,24 @@ def create_account(
     is_default: bool = False,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Create a new account."""
+    """Create a new account for current user."""
     init_db(db_path)
+    uid = get_current_user_id()
     clean = (name or "").strip()
     if not clean:
         raise ValueError("Nama akun tidak boleh kosong.")
     with get_connection(db_path) as conn:
         max_order = int(
-            conn.execute("SELECT COALESCE(MAX(sort_order), -1) FROM accounts").fetchone()[0]
+            conn.execute(
+                "SELECT COALESCE(MAX(sort_order), -1) FROM accounts WHERE user_id = ?",
+                (uid,),
+            ).fetchone()[0]
         )
         if is_default:
-            conn.execute("UPDATE accounts SET is_default = 0")
+            conn.execute("UPDATE accounts SET is_default = 0 WHERE user_id = ?", (uid,))
         cur = conn.execute(
-            "INSERT INTO accounts (name, sort_order, is_default) VALUES (?, ?, ?)",
-            (clean, max_order + 1, int(bool(is_default))),
+            "INSERT INTO accounts (user_id, name, sort_order, is_default) VALUES (?, ?, ?, ?)",
+            (uid, clean, max_order + 1, int(bool(is_default))),
         )
         row = conn.execute(
             "SELECT id, name, sort_order, is_default, created_at FROM accounts WHERE id = ?",
@@ -2137,11 +2461,12 @@ def update_account(
     sort_order: int | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any] | None:
-    """Update an existing account."""
+    """Update an existing account for current user."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         existing = conn.execute(
-            "SELECT * FROM accounts WHERE id = ?", (account_id,)
+            "SELECT * FROM accounts WHERE id = ? AND user_id = ?", (account_id, uid)
         ).fetchone()
         if existing is None:
             return None
@@ -2149,10 +2474,10 @@ def update_account(
         new_order = int(sort_order) if sort_order is not None else int(existing["sort_order"] or 0)
         new_default = bool(existing["is_default"]) if is_default is None else bool(is_default)
         if new_default:
-            conn.execute("UPDATE accounts SET is_default = 0")
+            conn.execute("UPDATE accounts SET is_default = 0 WHERE user_id = ?", (uid,))
         conn.execute(
-            "UPDATE accounts SET name = ?, sort_order = ?, is_default = ? WHERE id = ?",
-            (new_name, new_order, int(new_default), account_id),
+            "UPDATE accounts SET name = ?, sort_order = ?, is_default = ? WHERE id = ? AND user_id = ?",
+            (new_name, new_order, int(new_default), account_id, uid),
         )
         row = conn.execute(
             "SELECT id, name, sort_order, is_default, created_at FROM accounts WHERE id = ?",
@@ -2168,39 +2493,243 @@ def update_account(
 
 
 def reorder_accounts(ordered_ids: list[int], db_path: Path | str | None = None) -> None:
-    """Persist display sort_order for accounts."""
+    """Persist display sort_order for accounts of current user."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
         for idx, aid in enumerate(ordered_ids):
-            conn.execute("UPDATE accounts SET sort_order = ? WHERE id = ?", (idx, int(aid)))
+            conn.execute(
+                "UPDATE accounts SET sort_order = ? WHERE id = ? AND user_id = ?",
+                (idx, int(aid), uid),
+            )
 
 
 def delete_account(account_id: int, db_path: Path | str | None = None) -> bool:
-    """Delete an account if at least one other account remains; reassign wallets safely."""
+    """Delete an account if at least one other account remains for current user."""
     init_db(db_path)
+    uid = get_current_user_id()
     with get_connection(db_path) as conn:
-        total = int(conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0])
+        total = int(
+            conn.execute("SELECT COUNT(*) FROM accounts WHERE user_id = ?", (uid,)).fetchone()[0]
+        )
         if total <= 1:
             raise ValueError("Minimal harus ada 1 akun aktif.")
         existing = conn.execute(
-            "SELECT id, is_default FROM accounts WHERE id = ?", (account_id,)
+            "SELECT id, is_default FROM accounts WHERE id = ? AND user_id = ?",
+            (account_id, uid),
         ).fetchone()
         if existing is None:
             return False
         fallback = conn.execute(
-            "SELECT id FROM accounts WHERE id != ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
-            (account_id,),
+            "SELECT id FROM accounts WHERE user_id = ? AND id != ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
+            (uid, account_id),
         ).fetchone()
         fallback_id = int(fallback["id"])
         conn.execute(
-            "UPDATE wallets SET account_id = ? WHERE account_id = ?",
-            (fallback_id, account_id),
+            "UPDATE wallets SET account_id = ? WHERE user_id = ? AND account_id = ?",
+            (fallback_id, uid, account_id),
         )
         conn.execute(
-            "UPDATE goals SET account_id = ? WHERE account_id = ?",
-            (fallback_id, account_id),
+            "UPDATE goals SET account_id = ? WHERE user_id = ? AND account_id = ?",
+            (fallback_id, uid, account_id),
         )
-        conn.execute("DELETE FROM accounts WHERE id = ?", (account_id,))
+        conn.execute(
+            "DELETE FROM accounts WHERE id = ? AND user_id = ?", (account_id, uid)
+        )
         if bool(existing["is_default"]):
             conn.execute("UPDATE accounts SET is_default = 1 WHERE id = ?", (fallback_id,))
+    return True
+
+
+# ---------------------------------------------------------------------------
+# Multi-user management (users table)
+# ---------------------------------------------------------------------------
+
+def list_users(db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    """List all registered users (without exposing secret_hash)."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        rows = conn.execute(
+            """
+            SELECT id, username, display_name, auth_mode, role,
+                   COALESCE(is_active, 1) AS is_active, created_at
+            FROM users
+            ORDER BY id ASC
+            """
+        ).fetchall()
+    return [
+        {
+            "id": int(r["id"]),
+            "username": str(r["username"]),
+            "display_name": str(r["display_name"]),
+            "auth_mode": str(r["auth_mode"] or "none"),
+            "role": str(r["role"] or "user"),
+            "is_active": bool(r["is_active"]),
+            "created_at": str(r["created_at"]),
+        }
+        for r in rows
+    ]
+
+
+def get_user_by_id(user_id: int, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE id = ?", (int(user_id),)
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def get_user_by_username(username: str, db_path: Path | str | None = None) -> dict[str, Any] | None:
+    init_db(db_path)
+    clean = (username or "").strip().lower()
+    if not clean:
+        return None
+    with get_connection(db_path) as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE LOWER(username) = ?", (clean,)
+        ).fetchone()
+    return dict(row) if row is not None else None
+
+
+def create_user(
+    username: str,
+    display_name: str,
+    secret_hash: str,
+    auth_mode: str = "password",
+    role: str = "user",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Create a new isolated user and seed their default account, Cash wallet & category rules."""
+    init_db(db_path)
+    clean_user = re.sub(r"\s+", "", (username or "").strip().lower())
+    clean_name = (display_name or "").strip() or clean_user
+    if not clean_user or len(clean_user) < 2:
+        raise ValueError("Username minimal 2 karakter (tanpa spasi).")
+    if not re.fullmatch(r"[a-z0-9._-]+", clean_user):
+        raise ValueError("Username hanya boleh huruf, angka, titik, garis bawah, atau strip.")
+    clean_role = "admin" if role == "admin" else "user"
+    with get_connection(db_path) as conn:
+        dup = conn.execute(
+            "SELECT 1 FROM users WHERE LOWER(username) = ?", (clean_user,)
+        ).fetchone()
+        if dup is not None:
+            raise ValueError(f"Username '{clean_user}' sudah digunakan.")
+        cur = conn.execute(
+            """
+            INSERT INTO users (username, display_name, secret_hash, auth_mode, role, is_active)
+            VALUES (?, ?, ?, ?, ?, 1)
+            """,
+            (clean_user, clean_name, secret_hash, auth_mode, clean_role),
+        )
+        new_uid = int(cur.lastrowid)
+        acc_cur = conn.execute(
+            "INSERT INTO accounts (user_id, name, sort_order, is_default) VALUES (?, ?, 0, 1)",
+            (new_uid, clean_name),
+        )
+        acc_id = int(acc_cur.lastrowid)
+        conn.execute(
+            """
+            INSERT INTO wallets (user_id, name, initial_balance, is_active, color, icon, account_id, sort_order)
+            VALUES (?, 'Cash', 0.0, 1, '#B45309', 'banknote', ?, 0)
+            """,
+            (new_uid, acc_id),
+        )
+        conn.executemany(
+            """
+            INSERT INTO category_rules (user_id, keyword, match_type, target_category, target_type, priority)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            [(new_uid, kw, mt, tc, tt, pr) for kw, mt, tc, tt, pr in SEED_CATEGORY_RULES],
+        )
+        row = conn.execute(
+            "SELECT id, username, display_name, auth_mode, role, is_active, created_at FROM users WHERE id = ?",
+            (new_uid,),
+        ).fetchone()
+    return {
+        "id": int(row["id"]),
+        "username": str(row["username"]),
+        "display_name": str(row["display_name"]),
+        "auth_mode": str(row["auth_mode"]),
+        "role": str(row["role"]),
+        "is_active": bool(row["is_active"]),
+        "created_at": str(row["created_at"]),
+    }
+
+
+def update_user_record(
+    user_id: int,
+    display_name: str | None = None,
+    secret_hash: str | None = None,
+    auth_mode: str | None = None,
+    role: str | None = None,
+    is_active: bool | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any] | None:
+    """Update a user's profile, password/PIN hash, role, or active flag."""
+    init_db(db_path)
+    with get_connection(db_path) as conn:
+        existing = conn.execute("SELECT * FROM users WHERE id = ?", (int(user_id),)).fetchone()
+        if existing is None:
+            return None
+        new_name = display_name.strip() if display_name is not None and display_name.strip() else str(existing["display_name"])
+        new_hash = secret_hash if secret_hash is not None else str(existing["secret_hash"] or "")
+        new_mode = auth_mode if auth_mode is not None else str(existing["auth_mode"] or "none")
+        new_role = ("admin" if role == "admin" else "user") if role is not None else str(existing["role"] or "user")
+        new_active = int(bool(is_active)) if is_active is not None else int(existing["is_active"] if existing["is_active"] is not None else 1)
+        conn.execute(
+            """
+            UPDATE users
+            SET display_name = ?, secret_hash = ?, auth_mode = ?, role = ?, is_active = ?
+            WHERE id = ?
+            """,
+            (new_name, new_hash, new_mode, new_role, new_active, int(user_id)),
+        )
+        row = conn.execute(
+            "SELECT id, username, display_name, auth_mode, role, is_active, created_at FROM users WHERE id = ?",
+            (int(user_id),),
+        ).fetchone()
+    return {
+        "id": int(row["id"]),
+        "username": str(row["username"]),
+        "display_name": str(row["display_name"]),
+        "auth_mode": str(row["auth_mode"]),
+        "role": str(row["role"]),
+        "is_active": bool(row["is_active"]),
+        "created_at": str(row["created_at"]),
+    }
+
+
+def delete_user_and_data(user_id: int, db_path: Path | str | None = None) -> bool:
+    """Delete a non-primary user and all of their isolated records."""
+    init_db(db_path)
+    uid = int(user_id)
+    if uid == 1:
+        raise ValueError("Akun admin utama tidak dapat dihapus.")
+    with get_connection(db_path) as conn:
+        existing = conn.execute("SELECT id FROM users WHERE id = ?", (uid,)).fetchone()
+        if existing is None:
+            return False
+        conn.execute(
+            "DELETE FROM transaction_attachments WHERE transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)",
+            (uid,),
+        )
+        for tbl in (
+            "debt_payments",
+            "debts",
+            "recurring_bills",
+            "category_budgets",
+            "quarantined_items",
+            "goals",
+            "subcategories",
+            "category_rules",
+            "categories",
+            "transactions",
+            "wallets",
+            "accounts",
+            "import_logs",
+        ):
+            conn.execute(f"DELETE FROM {tbl} WHERE user_id = ?", (uid,))
+        conn.execute("DELETE FROM app_settings WHERE key LIKE ?", (f"u{uid}:%",))
+        conn.execute("DELETE FROM users WHERE id = ?", (uid,))
     return True

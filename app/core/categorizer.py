@@ -8,7 +8,7 @@ from typing import Any
 
 from rapidfuzz import fuzz
 
-from app.database import DEFAULT_DB_PATH, fetch_category_rules, get_connection, init_db
+from app.database import DEFAULT_DB_PATH, fetch_category_rules, get_connection, get_current_user_id, init_db
 
 FUZZY_THRESHOLD = 80
 
@@ -56,14 +56,15 @@ def explain_categorization(
             }
 
     # Fuzzy match against previously confirmed transactions of the same type
+    uid = get_current_user_id()
     with get_connection(resolved) as conn:
         hist_rows = conn.execute(
             """
             SELECT DISTINCT memo, category
             FROM transactions
-            WHERE type = ? AND TRIM(memo) != '' AND category != 'Others'
+            WHERE user_id = ? AND type = ? AND TRIM(memo) != '' AND category != 'Others'
             """,
-            (tx_type,),
+            (uid, tx_type),
         ).fetchall()
 
     best_score = 0.0
