@@ -250,6 +250,10 @@ export interface DebtItem {
   memo: string;
   color?: string;
   donot_use_wallet?: boolean;
+  installment_months?: number | null;
+  installment_schedule?: number[];
+  next_installment_index?: number | null;
+  next_installment_amount?: number | null;
   created_at: string;
   payments: DebtPayment[];
 }

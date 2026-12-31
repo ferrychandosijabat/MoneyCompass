@@ -30,11 +30,46 @@ def _to_optional_date(val: Any) -> str | None:
     return str(val).strip()[:10]
 
 
+def compute_installment_schedule(principal: float, months: int | None) -> list[float]:
+    """Split principal across `months` installments, giving +1 to earlier months for any remainder."""
+    if not months or months <= 0 or principal <= 0:
+        return []
+    dec_p = to_decimal(principal)
+    if dec_p == dec_p.to_integral_value():
+        total_int = int(dec_p)
+        base = total_int // months
+        rem = total_int % months
+        return [float(base + (1 if i < rem else 0)) for i in range(months)]
+    total_cents = int((dec_p * Decimal("100")).to_integral_value())
+    base_c = total_cents // months
+    rem_c = total_cents % months
+    return [round((base_c + (1 if i < rem_c else 0)) / 100.0, 2) for i in range(months)]
+
+
+def _next_installment_info(
+    principal: float, remaining: float, months: int | None
+) -> tuple[int | None, float | None, list[float]]:
+    schedule = compute_installment_schedule(principal, months)
+    if not schedule or remaining <= 0.005:
+        return None, None, schedule
+    paid = round(max(0.0, principal - remaining), 2)
+    cum = 0.0
+    for idx, amt in enumerate(schedule, start=1):
+        cum = round(cum + amt, 2)
+        if cum > paid + 0.005:
+            due_this = round(min(remaining, cum - paid), 2)
+            return idx, due_this, schedule
+    return len(schedule), round(remaining, 2), schedule
+
+
 def _format_debt(row: Any, payments: list[dict[str, Any]] | None = None) -> dict[str, Any]:
     principal = round(float(row["principal_amount"]), 2)
     remaining = round(float(row["remaining_amount"]), 2)
     paid_amt = round(max(0.0, principal - remaining), 2)
     pct = round((paid_amt / principal) * 100.0, 1) if principal > 0 else 0.0
+    raw_months = row["installment_months"] if "installment_months" in row.keys() else None
+    months = int(raw_months) if raw_months is not None and int(raw_months) > 0 else None
+    next_idx, next_amt, schedule = _next_installment_info(principal, remaining, months)
     return {
         "id": row["id"],
         "title": row["title"],
@@ -49,6 +84,10 @@ def _format_debt(row: Any, payments: list[dict[str, Any]] | None = None) -> dict
         "memo": row["memo"] or "",
         "color": str(row["color"] or "#0F766E") if "color" in row.keys() else "#0F766E",
         "donot_use_wallet": bool(row["donot_use_wallet"]) if "donot_use_wallet" in row.keys() else False,
+        "installment_months": months,
+        "installment_schedule": schedule,
+        "next_installment_index": next_idx,
+        "next_installment_amount": next_amt,
         "created_at": str(row["created_at"]),
         "payments": payments or [],
     }
@@ -64,6 +103,7 @@ def create_debt(
     memo: str = "",
     color: str = "#0F766E",
     donot_use_wallet: bool = False,
+    installment_months: int | None = None,
     created_at: str | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
@@ -80,6 +120,12 @@ def create_debt(
     rem = float(remaining_amount) if remaining_amount is not None else principal
     if rem < 0 or rem > principal + 0.01:
         raise ValueError("remaining_amount must be between 0 and principal_amount.")
+    months_val: int | None = None
+    if installment_months is not None:
+        m_int = int(installment_months)
+        if m_int < 1:
+            raise ValueError("installment_months must be at least 1.")
+        months_val = m_int
 
     if rem <= 0.005:
         status = "PAID"
@@ -97,8 +143,9 @@ def create_debt(
             """
             INSERT INTO debts (
                 title, counterparty, debt_type, principal_amount,
-                remaining_amount, due_date, status, memo, color, donot_use_wallet, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                remaining_amount, due_date, status, memo, color, donot_use_wallet,
+                installment_months, created_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 title.strip(),
@@ -111,6 +158,7 @@ def create_debt(
                 (memo or "").strip(),
                 clean_color,
                 int(bool(donot_use_wallet)),
+                months_val,
                 ts_created,
             ),
         )
@@ -121,7 +169,7 @@ def create_debt(
 def update_debt(
     debt_id: int, fields: dict[str, Any], db_path: Path | str | None = None
 ) -> dict[str, Any] | None:
-    """Update metadata fields on a debt/receivable."""
+    """Update fields (including principal_amount and installment_months) on a debt/receivable."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     with get_connection(resolved) as conn:
@@ -129,21 +177,58 @@ def update_debt(
         if existing is None:
             return None
         merged = dict(existing)
+        clear_months = bool(fields.pop("clear_installment_months", False))
         merged.update(fields)
+
+        dtype = str(merged.get("debt_type") or existing["debt_type"]).strip().upper()
+        if dtype not in VALID_DEBT_TYPES:
+            raise ValueError(f"debt_type must be one of {VALID_DEBT_TYPES}")
+
+        old_principal = float(existing["principal_amount"])
+        old_remaining = float(existing["remaining_amount"])
+        paid_so_far = max(0.0, old_principal - old_remaining)
+
+        new_principal = float(merged.get("principal_amount", old_principal))
+        if new_principal <= 0:
+            raise ValueError("principal_amount must be greater than 0.")
+        new_remaining = round(max(0.0, new_principal - paid_so_far), 2)
+        if new_remaining <= 0.005:
+            new_status = "PAID"
+            new_remaining = 0.0
+        elif paid_so_far > 0.005:
+            new_status = "PARTIAL"
+        else:
+            new_status = "ACTIVE"
+
+        if clear_months:
+            months_val: int | None = None
+        elif merged.get("installment_months") is not None:
+            m_int = int(merged["installment_months"])
+            months_val = m_int if m_int >= 1 else None
+        else:
+            months_val = None
+
         due_iso = _to_optional_date(merged.get("due_date"))
         conn.execute(
             """
             UPDATE debts
-            SET title = ?, counterparty = ?, due_date = ?, memo = ?, color = ?, donot_use_wallet = ?
+            SET title = ?, counterparty = ?, debt_type = ?, principal_amount = ?,
+                remaining_amount = ?, status = ?, due_date = ?, memo = ?,
+                color = ?, donot_use_wallet = ?, installment_months = ?
             WHERE id = ?
             """,
             (
                 str(merged["title"]).strip(),
                 str(merged.get("counterparty") or "").strip(),
+                dtype,
+                round(new_principal, 2),
+                new_remaining,
+                new_status,
                 due_iso,
                 str(merged.get("memo") or "").strip(),
                 str(merged.get("color") or "#0F766E").strip() or "#0F766E",
                 int(bool(merged.get("donot_use_wallet", False))),
+                months_val,
                 debt_id,
             ),
         )

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
-import { ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { OptionSelect } from "../components/OptionSelect";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -19,6 +20,36 @@ const DEBT_BADGE: Record<string, string> = {
   PARTIAL: "border-sky-300 bg-sky-100 text-sky-900",
   PAID: "border-emerald-300 bg-emerald-100 text-emerald-800",
 };
+
+function computeSchedulePreview(principal: number, months: number): number[] {
+  if (!Number.isFinite(principal) || principal <= 0 || !Number.isInteger(months) || months < 1) {
+    return [];
+  }
+  if (Number.isInteger(principal)) {
+    const base = Math.floor(principal / months);
+    const rem = principal % months;
+    return Array.from({ length: months }, (_, i) => base + (i < rem ? 1 : 0));
+  }
+  const totalCents = Math.round(principal * 100);
+  const baseC = Math.floor(totalCents / months);
+  const remC = totalCents % months;
+  return Array.from({ length: months }, (_, i) => (baseC + (i < remC ? 1 : 0)) / 100);
+}
+
+function formatScheduleSummary(schedule: number[]): string {
+  if (!schedule.length) return "";
+  const first = schedule[0];
+  const last = schedule[schedule.length - 1];
+  if (first === last) {
+    return `${schedule.length}x @ ${formatIDR(first)}`;
+  }
+  const extraCount = schedule.filter((x) => x === first).length;
+  const restStart = extraCount + 1;
+  const firstRange = extraCount === 1 ? "Bln 1" : `Bln 1-${extraCount}`;
+  const restRange =
+    restStart === schedule.length ? `Bln ${schedule.length}` : `Bln ${restStart}-${schedule.length}`;
+  return `${schedule.length}x: ${firstRange} ${formatIDR(first)} · ${restRange} ${formatIDR(last)}`;
+}
 
 export const Debts: React.FC = () => {
   const [filterType, setFilterType] = useState<"ALL" | "DEBT_OWED" | "RECEIVABLE">("ALL");
@@ -41,25 +72,39 @@ export const Debts: React.FC = () => {
       debtType: "RECEIVABLE" as "DEBT_OWED" | "RECEIVABLE",
       counterparty: "",
       principal: "500000",
+      installmentMonths: "",
       dueDate: "",
       memo: "",
     },
-    ["title", "counterparty", "principal", "dueDate", "memo"]
+    ["title", "counterparty", "principal", "installmentMonths", "dueDate", "memo"]
   );
   const title = debtDraft.title;
   const debtType = debtDraft.debtType;
   const counterparty = debtDraft.counterparty;
   const principal = debtDraft.principal;
+  const installmentMonths = debtDraft.installmentMonths;
   const dueDate = debtDraft.dueDate;
   const memo = debtDraft.memo;
 
+  // Edit modal state
+  const [editingDebt, setEditingDebt] = useState<DebtItem | null>(null);
+  const [editTitle, setEditTitle] = useState("");
+  const [editType, setEditType] = useState<"DEBT_OWED" | "RECEIVABLE">("DEBT_OWED");
+  const [editCounterparty, setEditCounterparty] = useState("");
+  const [editPrincipal, setEditPrincipal] = useState("");
+  const [editMonths, setEditMonths] = useState("");
+  const [editDueDate, setEditDueDate] = useState("");
+  const [editMemo, setEditMemo] = useState("");
+
   // Payment modal state
   const [payingDebt, setPayingDebt] = useState<DebtItem | null>(null);
+  const [payMode, setPayMode] = useState<"ONE_MONTH" | "LUMP_SUM">("LUMP_SUM");
   const [payAmount, setPayAmount] = useState("");
   const [payWallet, setPayWallet] = useState("BCA");
   const [payNote, setPayNote] = useState("");
   const [linkToTx, setLinkToTx] = useState(true);
   const [payDirty, setPayDirty] = useState(false);
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
 
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
@@ -91,6 +136,7 @@ export const Debts: React.FC = () => {
     e.preventDefault();
     setError(null);
     setMsg(null);
+    const parsedMonths = installmentMonths.trim() ? parseInt(installmentMonths, 10) : null;
     try {
       await apiFetch("/api/debts", {
         method: "POST",
@@ -99,6 +145,7 @@ export const Debts: React.FC = () => {
           debt_type: debtType,
           counterparty,
           principal_amount: parseFloat(principal),
+          installment_months: parsedMonths && parsedMonths > 0 ? parsedMonths : null,
           due_date: dueDate || null,
           memo,
         }),
@@ -148,7 +195,40 @@ export const Debts: React.FC = () => {
     }
   };
 
-  const handleDelete = async (id: number) => {
+  const handleUpdateDebt = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingDebt) return;
+    setError(null);
+    setMsg(null);
+    const parsedMonths = editMonths.trim() ? parseInt(editMonths, 10) : null;
+    try {
+      await apiFetch(`/api/debts/${editingDebt.id}`, {
+        method: "PUT",
+        body: JSON.stringify({
+          title: editTitle,
+          debt_type: editType,
+          counterparty: editCounterparty,
+          principal_amount: parseFloat(editPrincipal),
+          installment_months: parsedMonths && parsedMonths > 0 ? parsedMonths : null,
+          clear_installment_months: !parsedMonths || parsedMonths <= 0,
+          due_date: editDueDate || null,
+          memo: editMemo,
+        }),
+      });
+      setEditingDebt(null);
+      notifyFeedback("success", "Catatan cicilan/hutang berhasil diperbarui.");
+      await loadDebts(filterType);
+    } catch (err) {
+      const eMsg = err instanceof Error ? err.message : "Gagal memperbarui catatan.";
+      setError(eMsg);
+      notifyFeedback("error", eMsg);
+    }
+  };
+
+  const confirmDelete = async () => {
+    if (pendingDeleteId === null) return;
+    const id = pendingDeleteId;
+    setPendingDeleteId(null);
     try {
       await apiFetch(`/api/debts/${id}`, { method: "DELETE" });
       notifyFeedback("success", "Catatan hutang/piutang dihapus.");
@@ -300,6 +380,31 @@ export const Debts: React.FC = () => {
           />
         </div>
         <div>
+          <label className="mb-1 block text-xs font-semibold text-slate-700">
+            Cicilan (Bulan, opsional)
+          </label>
+          <input
+            type="number"
+            min="1"
+            max="120"
+            value={installmentMonths}
+            onChange={(e) => setDebtField("installmentMonths", e.target.value)}
+            placeholder="Mis. 6"
+            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          {(() => {
+            const sched = computeSchedulePreview(
+              parseFloat(principal),
+              parseInt(installmentMonths, 10)
+            );
+            return sched.length > 0 ? (
+              <p className="mt-1 text-[11px] font-medium text-teal-700">
+                {formatScheduleSummary(sched)}
+              </p>
+            ) : null;
+          })()}
+        </div>
+        <div>
           <label className="mb-1 block text-xs font-semibold text-slate-700">Jatuh Tempo (opsional)</label>
           <input
             type="date"
@@ -308,7 +413,7 @@ export const Debts: React.FC = () => {
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />
         </div>
-        <div className="flex items-end gap-2">
+        <div className="flex items-end gap-2 sm:col-span-3">
           <button
             type="submit"
             className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
@@ -329,15 +434,168 @@ export const Debts: React.FC = () => {
         </div>
       </form>
 
+      {/* Edit Modal */}
+      {editingDebt && (
+        <form
+          onSubmit={handleUpdateDebt}
+          className="space-y-3 rounded-xl border-2 border-teal-600 bg-white p-4 shadow-sm"
+        >
+          <h3 className="text-sm font-bold text-slate-900">
+            Edit Catatan: {editingDebt.title}
+          </h3>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Judul</label>
+              <input
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Tipe Entitas</label>
+              <OptionSelect
+                value={editType}
+                onChange={(val) => setEditType(val as "DEBT_OWED" | "RECEIVABLE")}
+                options={[
+                  { value: "RECEIVABLE", label: "Piutang / Talangan (Receivable)" },
+                  { value: "DEBT_OWED", label: "Hutang / Cicilan (Debt Owed)" },
+                ]}
+                title="Pilih Tipe Entitas"
+                className="w-full py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Pihak Terkait</label>
+              <input
+                value={editCounterparty}
+                onChange={(e) => setEditCounterparty(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Nominal Pokok (IDR)</label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                value={editPrincipal}
+                onChange={(e) => setEditPrincipal(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Cicilan (Bulan, kosongkan jika bukan cicilan)
+              </label>
+              <input
+                type="number"
+                min="1"
+                max="120"
+                value={editMonths}
+                onChange={(e) => setEditMonths(e.target.value)}
+                placeholder="Mis. 6"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+              {(() => {
+                const sched = computeSchedulePreview(
+                  parseFloat(editPrincipal),
+                  parseInt(editMonths, 10)
+                );
+                return sched.length > 0 ? (
+                  <p className="mt-1 text-[11px] font-medium text-teal-700">
+                    {formatScheduleSummary(sched)}
+                  </p>
+                ) : null;
+              })()}
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Jatuh Tempo</label>
+              <input
+                type="date"
+                value={editDueDate}
+                onChange={(e) => setEditDueDate(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div className="flex gap-2">
+            <button
+              type="submit"
+              className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+            >
+              Simpan Perubahan
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditingDebt(null)}
+              className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-semibold text-slate-700"
+            >
+              Batal
+            </button>
+          </div>
+        </form>
+      )}
+
       {/* Payment Modal */}
       {payingDebt && (
         <form
           onSubmit={handleRecordPayment}
           className="space-y-3 rounded-xl border-2 border-teal-600 bg-teal-50 p-4 shadow-sm"
         >
-          <h3 className="text-sm font-bold text-slate-900">
-            Catat Pembayaran: {payingDebt.title} (Sisa {formatIDR(payingDebt.remaining_amount)})
-          </h3>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              Catat Pembayaran: {payingDebt.title} (Sisa {formatIDR(payingDebt.remaining_amount)})
+            </h3>
+            {payingDebt.installment_months &&
+              payingDebt.installment_months > 0 &&
+              payingDebt.next_installment_amount && (
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayMode("ONE_MONTH");
+                      setPayAmount(String(payingDebt.next_installment_amount));
+                      setPayNote(
+                        `Cicilan ke-${payingDebt.next_installment_index}/${payingDebt.installment_months}`
+                      );
+                      setPayDirty(true);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                      payMode === "ONE_MONTH"
+                        ? "border-teal-700 bg-teal-700 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    1 Bulan (Bln {payingDebt.next_installment_index}:{" "}
+                    {formatIDR(payingDebt.next_installment_amount)})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPayMode("LUMP_SUM");
+                      setPayAmount(String(payingDebt.remaining_amount));
+                      setPayNote("Pelunasan");
+                      setPayDirty(true);
+                    }}
+                    className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                      payMode === "LUMP_SUM"
+                        ? "border-teal-700 bg-teal-700 text-white"
+                        : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+                    }`}
+                  >
+                    Sekaligus ({formatIDR(payingDebt.remaining_amount)})
+                  </button>
+                </div>
+              )}
+          </div>
+          {payingDebt.installment_schedule && payingDebt.installment_schedule.length > 0 && (
+            <div className="rounded-lg border border-teal-200 bg-white/80 px-3 py-2 text-[11px] font-medium text-slate-700">
+              Skema cicilan: {formatScheduleSummary(payingDebt.installment_schedule)}
+            </div>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -454,13 +712,33 @@ export const Debts: React.FC = () => {
                     <p className="text-xs text-slate-600">Pihak: {d.counterparty}</p>
                   )}
                 </div>
-                <button
-                  onClick={() => handleDelete(d.id)}
-                  className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                  title="Hapus"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingDebt(d);
+                      setEditTitle(d.title);
+                      setEditType(d.debt_type);
+                      setEditCounterparty(d.counterparty || "");
+                      setEditPrincipal(String(d.principal_amount));
+                      setEditMonths(d.installment_months ? String(d.installment_months) : "");
+                      setEditDueDate(d.due_date || "");
+                      setEditMemo(d.memo || "");
+                    }}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-teal-700"
+                    title="Edit"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDeleteId(d.id)}
+                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                    title="Hapus"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
 
               <div className="mt-3 h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
@@ -477,15 +755,36 @@ export const Debts: React.FC = () => {
                   Sisa: <strong>{formatIDR(d.remaining_amount)}</strong> / {formatIDR(d.principal_amount)}
                 </span>
               </div>
+              {d.installment_schedule && d.installment_schedule.length > 0 && (
+                <div className="mt-1.5 text-[11px] font-medium text-teal-700">
+                  {formatScheduleSummary(d.installment_schedule)}
+                  {d.next_installment_index && d.next_installment_amount ? (
+                    <span>
+                      {" "}
+                      · Berikutnya Bln {d.next_installment_index}:{" "}
+                      <strong>{formatIDR(d.next_installment_amount)}</strong>
+                    </span>
+                  ) : null}
+                </div>
+              )}
             </div>
 
             {d.status !== "PAID" && (
               <button
                 onClick={() => {
                   setPayingDebt(d);
-                  setPayAmount(String(d.remaining_amount));
+                  if (d.installment_months && d.next_installment_amount) {
+                    setPayMode("ONE_MONTH");
+                    setPayAmount(String(d.next_installment_amount));
+                    setPayNote(
+                      `Cicilan ke-${d.next_installment_index}/${d.installment_months}`
+                    );
+                  } else {
+                    setPayMode("LUMP_SUM");
+                    setPayAmount(String(d.remaining_amount));
+                    setPayNote("");
+                  }
                   setPayWallet(d.debt_type === "RECEIVABLE" ? "Uang Testing" : "BCA");
-                  setPayNote("");
                   setPayDirty(false);
                 }}
                 className="w-full rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-800"
@@ -501,6 +800,16 @@ export const Debts: React.FC = () => {
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteId !== null}
+        title="Hapus Catatan Hutang/Piutang?"
+        description="Catatan dan riwayat pembayarannya akan dihapus permanen. Lanjutkan?"
+        confirmLabel="Hapus"
+        danger
+        onConfirm={confirmDelete}
+        onCancel={() => setPendingDeleteId(null)}
+      />
     </div>
   );
 };

@@ -29,16 +29,21 @@ class DebtCreateRequest(BaseModel):
     memo: str = ""
     color: str = "#0F766E"
     donot_use_wallet: bool = False
+    installment_months: int | None = None
     created_at: str | None = None
 
 
 class DebtUpdateRequest(BaseModel):
     title: str | None = None
+    debt_type: str | None = None
+    principal_amount: float | None = None
     counterparty: str | None = None
     due_date: str | None = None
     memo: str | None = None
     color: str | None = None
     donot_use_wallet: bool | None = None
+    installment_months: int | None = None
+    clear_installment_months: bool = False
 
 
 class DebtPaymentRequest(BaseModel):
@@ -70,10 +75,13 @@ def create_debt_endpoint(payload: DebtCreateRequest) -> dict[str, Any]:
 
 @router.put("/{debt_id}")
 def update_debt_endpoint(debt_id: int, payload: DebtUpdateRequest) -> dict[str, Any]:
-    updated = update_debt(debt_id, payload.model_dump(exclude_none=True))
+    try:
+        updated = update_debt(debt_id, payload.model_dump(exclude_none=True))
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     if updated is None:
         raise HTTPException(status_code=404, detail="Debt not found.")
-    return {"item": updated}
+    return {"item": updated, "summary": get_debts_summary()}
 
 
 @router.delete("/{debt_id}")

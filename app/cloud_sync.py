@@ -244,6 +244,7 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("recurring_bills", "future_preview_enabled", "BOOLEAN DEFAULT 1"),
     ("debts", "color", "TEXT DEFAULT '#0F766E'"),
     ("debts", "donot_use_wallet", "BOOLEAN DEFAULT 0"),
+    ("debts", "installment_months", "INTEGER DEFAULT NULL"),
 )
 
 _LOCK = threading.RLock()

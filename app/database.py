@@ -665,6 +665,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE debts ADD COLUMN color TEXT DEFAULT '#0F766E'")
         if "donot_use_wallet" not in debt_cols:
             conn.execute("ALTER TABLE debts ADD COLUMN donot_use_wallet BOOLEAN DEFAULT 0")
+        if "installment_months" not in debt_cols:
+            conn.execute("ALTER TABLE debts ADD COLUMN installment_months INTEGER DEFAULT NULL")
 
         conn.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, description) VALUES (?, ?)",

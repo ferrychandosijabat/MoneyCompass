@@ -285,3 +285,76 @@ def test_debt_and_receivable_payments_with_transaction_linking(tmp_path: Path) -
     assert summary["total_receivable_remaining"] == 0.0
     assert summary["paid_count"] == 2
     assert len(list_debts(db_path=db_path)) == 2
+
+
+def test_debt_installment_months_remainder_distribution_and_edit(tmp_path: Path) -> None:
+    from app.core.debts_service import compute_installment_schedule, update_debt
+
+    db_path = tmp_path / "installments.db"
+    init_db(db_path)
+
+    # 8000 / 6 months -> [1334, 1334, 1333, 1333, 1333, 1333]
+    assert compute_installment_schedule(8000.0, 6) == [
+        1334.0,
+        1334.0,
+        1333.0,
+        1333.0,
+        1333.0,
+        1333.0,
+    ]
+
+    debt = create_debt(
+        title="Cicilan Barang",
+        debt_type="DEBT_OWED",
+        principal_amount=8000.0,
+        installment_months=4,
+        db_path=db_path,
+    )
+    assert debt["installment_months"] == 4
+    assert debt["installment_schedule"] == [2000.0, 2000.0, 2000.0, 2000.0]
+
+    # Edit tenor to 6 months
+    updated = update_debt(debt["id"], {"installment_months": 6}, db_path=db_path)
+    assert updated is not None
+    assert updated["installment_months"] == 6
+    assert updated["installment_schedule"] == [1334.0, 1334.0, 1333.0, 1333.0, 1333.0, 1333.0]
+    assert updated["next_installment_index"] == 1
+    assert updated["next_installment_amount"] == 1334.0
+
+    # Pay Month 1 (1334)
+    r1 = record_debt_payment(
+        debt["id"],
+        amount=updated["next_installment_amount"],
+        wallet="BCA",
+        note="Cicilan ke-1/6",
+        link_to_transactions=False,
+        db_path=db_path,
+    )
+    assert r1["debt"]["next_installment_index"] == 2
+    assert r1["debt"]["next_installment_amount"] == 1334.0
+
+    # Pay Month 2 (1334) -> Month 3 should now be 1333
+    r2 = record_debt_payment(
+        debt["id"],
+        amount=r1["debt"]["next_installment_amount"],
+        wallet="BCA",
+        note="Cicilan ke-2/6",
+        link_to_transactions=False,
+        db_path=db_path,
+    )
+    assert r2["debt"]["next_installment_index"] == 3
+    assert r2["debt"]["next_installment_amount"] == 1333.0
+    assert r2["debt"]["remaining_amount"] == 5332.0
+
+    # Lump-sum remaining (sekaligus)
+    r_full = record_debt_payment(
+        debt["id"],
+        amount=r2["debt"]["remaining_amount"],
+        wallet="BCA",
+        note="Pelunasan",
+        link_to_transactions=False,
+        db_path=db_path,
+    )
+    assert r_full["debt"]["status"] == "PAID"
+    assert r_full["debt"]["remaining_amount"] == 0.0
+    assert r_full["debt"]["next_installment_amount"] is None
