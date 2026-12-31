@@ -301,8 +301,8 @@ def auth_status(request: Request) -> dict[str, Any]:
             "multi_user": False,
             "current_user": {
                 "id": 1,
-                "username": u1["username"] if u1 else "ferry",
-                "display_name": u1["display_name"] if u1 else "Ferry",
+                "username": u1["username"] if u1 else "admin",
+                "display_name": u1["display_name"] if u1 else "Admin",
                 "role": u1["role"] if u1 else "admin",
             },
         }

@@ -528,7 +528,7 @@ function AppShell() {
                   onChange={(e) =>
                     setLoginUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))
                   }
-                  placeholder="Username (mis. ferry)"
+                  placeholder="Username (mis. johndoe)"
                   className="w-full rounded-lg border border-slate-300 px-3 py-2.5 text-sm"
                   required
                 />
@@ -581,7 +581,7 @@ function AppShell() {
                 type="text"
                 value={regDisplayName}
                 onChange={(e) => setRegDisplayName(e.target.value)}
-                placeholder="Nama Tampilan (opsional, mis. Budi)"
+                placeholder="Nama Tampilan (opsional, mis. John Doe)"
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
               <div className="grid grid-cols-2 gap-2">

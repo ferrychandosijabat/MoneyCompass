@@ -922,7 +922,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute(
                 """
                 INSERT OR IGNORE INTO users (id, username, display_name, secret_hash, auth_mode, role, is_active)
-                VALUES (1, 'ferry', 'Ferry', ?, ?, 'admin', 1)
+                VALUES (1, 'admin', 'Admin', ?, ?, 'admin', 1)
                 """,
                 (l_hash, l_mode),
             )
@@ -952,7 +952,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
         account_count = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
         if account_count == 0:
             conn.execute(
-                "INSERT OR IGNORE INTO accounts (id, name, sort_order, is_default) VALUES (1, 'Ferry', 0, 1)"
+                "INSERT OR IGNORE INTO accounts (id, name, sort_order, is_default) VALUES (1, 'Utama', 0, 1)"
             )
 
         wallet_count = conn.execute("SELECT COUNT(*) FROM wallets").fetchone()[0]

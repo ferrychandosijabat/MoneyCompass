@@ -184,7 +184,7 @@ Semua endpoint di bawah `/api/*` dilindungi autentikasi bila `LOKAFIN_AUTH_TOKEN
 ## Pembaruan Money Compass (Multi-User, Multi-Account, Goals, Calendar & Statistic)
 - **Skema SQLite `user_version = 5`** (migrasi inkremental + auto backup `.db` + auto rebuild constraint & `ALTER TABLE` pada Turso Cloud):
   - `users` (isolasi penuh per pengguna dengan `user_id` di seluruh tabel data; admin utama `id=1` mengelola daftar pengguna dari menu **Akun**).
-  - `accounts` (default `Ferry`, dukungan CRUD & reorder multi-akun per user).
+  - `accounts` (default `Utama`, dukungan CRUD & reorder multi-akun per user).
   - `goals` (`ONGOING` / `ACHIEVED`, target nominal, tanggal, warna, progress lingkaran & auto-achieved).
   - `subcategories` (subkategori per kategori induk).
   - `app_settings` (kunci & preferensi per user: `carry_over`, `ignore_future_balance`, `first_day_of_week`, `first_day_of_month`, `keyboard_zero_mode`, `startup_screen`, warna Income/Expense, warna aksen).

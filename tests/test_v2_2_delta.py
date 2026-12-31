@@ -44,22 +44,22 @@ def test_multi_account_crud_and_wallet_scope(tmp_path: Path, monkeypatch: pytest
     db_path = _setup_db(tmp_path, monkeypatch, "multi_acc.db")
     accs = fetch_accounts(db_path)
     assert len(accs) == 1
-    assert accs[0]["name"] == "Ferry"
+    assert accs[0]["name"] == "Utama"
     assert accs[0]["is_default"] is True
 
     biz = create_account("Bisnis", db_path=db_path)
     upsert_wallet("Kas Toko", initial_balance=500000.0, account_id=biz["id"], db_path=db_path)
     upsert_wallet("BCA", initial_balance=1000000.0, account_id=1, db_path=db_path)
 
-    _, ferry_total = get_wallet_balances(account_id=1, db_path=db_path)
+    _, primary_total = get_wallet_balances(account_id=1, db_path=db_path)
     _, biz_total = get_wallet_balances(account_id=biz["id"], db_path=db_path)
-    assert ferry_total == 1000000.0
+    assert primary_total == 1000000.0
     assert biz_total == 500000.0
 
-    # Deleting Bisnis reassigns Kas Toko safely to Ferry
+    # Deleting Bisnis reassigns Kas Toko safely to Utama
     assert delete_account(biz["id"], db_path=db_path) is True
-    _, ferry_after = get_wallet_balances(account_id=1, db_path=db_path)
-    assert ferry_after == 1500000.0
+    _, primary_after = get_wallet_balances(account_id=1, db_path=db_path)
+    assert primary_after == 1500000.0
 
 
 def test_transfer_with_fee_and_idempotency(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

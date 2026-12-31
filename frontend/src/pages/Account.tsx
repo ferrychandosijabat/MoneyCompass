@@ -472,14 +472,14 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
               <input
                 value={newUsername}
                 onChange={(e) => setNewUsername(e.target.value.toLowerCase().replace(/\s+/g, ""))}
-                placeholder="Username (mis. budi)"
+                placeholder="Username (mis. janedoe)"
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
                 required
               />
               <input
                 value={newDisplayName}
                 onChange={(e) => setNewDisplayName(e.target.value)}
-                placeholder="Nama Tampilan (mis. Budi)"
+                placeholder="Nama Tampilan (mis. Jane Doe)"
                 className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs"
               />
             </div>
