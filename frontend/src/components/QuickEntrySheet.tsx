@@ -162,21 +162,46 @@ export function parseQuickText(
   let subcategory: string | null = null;
   let txType: "Expense" | "Income" | null = null;
 
-  // 1. Match patterns like "24rb", "25 ribu", "24.5rb", "24k", "1.5jt", "25000"
-  const amtMatch = working.match(/(\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)?\b/i);
-  if (amtMatch) {
-    const num = parseFloat(amtMatch[1].replace(",", "."));
-    const unit = (amtMatch[2] || "").toLowerCase();
+  // 1. Match patterns like "24rb", "25 ribu", "24.5rb", "24k", "1.5jt", "25000", "58.000"
+  // Scan ALL numeric matches so small quantities like "(2)" in "Milk Tea (2) BCA 58000"
+  // never block the real amount later in the text.
+  const amtCandidates = Array.from(
+    working.matchAll(/(?<![\w])(\d{1,3}(?:\.\d{3})+|\d+(?:[.,]\d+)?)\s*(jt|juta|rb|ribu|k)?\b/gi)
+  ).map((m) => {
+    const start = m.index ?? 0;
+    const end = start + m[0].length;
+    const rawNum = m[1];
+    const unit = (m[2] || "").toLowerCase();
+    const isGroupedThousands = /^\d{1,3}(?:\.\d{3})+$/.test(rawNum) && !unit;
+    const num = isGroupedThousands
+      ? parseFloat(rawNum.replace(/\./g, ""))
+      : parseFloat(rawNum.replace(",", "."));
+    let parsedAmt: number | null = null;
     if (unit === "jt" || unit === "juta") {
-      amount = Math.round(num * 1_000_000);
+      parsedAmt = Math.round(num * 1_000_000);
     } else if (unit === "rb" || unit === "ribu" || unit === "k") {
-      amount = Math.round(num * 1_000);
+      parsedAmt = Math.round(num * 1_000);
     } else if (num >= 100) {
-      amount = Math.round(num);
+      parsedAmt = Math.round(num);
     }
-    if (amount !== null) {
-      working = working.replace(amtMatch[0], " ").replace(/\s+/g, " ").trim();
-    }
+    const prevChar = start > 0 ? working[start - 1] : "";
+    const nextChar = end < working.length ? working[end] : "";
+    const inParens = prevChar === "(" && nextChar === ")";
+    return { start, end, parsedAmt, hasUnit: Boolean(unit), inParens };
+  });
+
+  const validCandidates = amtCandidates.filter((c) => c.parsedAmt !== null);
+  const chosenAmt =
+    validCandidates.find((c) => !c.inParens && c.hasUnit) ||
+    validCandidates.find((c) => !c.inParens) ||
+    validCandidates.find((c) => c.hasUnit) ||
+    null;
+
+  if (chosenAmt && chosenAmt.parsedAmt !== null) {
+    amount = chosenAmt.parsedAmt;
+    working = `${working.slice(0, chosenAmt.start)} ${working.slice(chosenAmt.end)}`
+      .replace(/\s+/g, " ")
+      .trim();
   }
 
   // 2. Match known wallet anywhere in the sentence (exact or fuzzy token)
@@ -546,24 +571,26 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       <BottomSheet
         open
         onClose={handleRequestClose}
-        className="max-h-[85dvh] bg-slate-50 px-3 pb-6 pt-1"
+        className="max-h-[85dvh] bg-slate-50"
       >
-        <WalletPickerPage
-          title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Pilih Dompet"}
-          wallets={walletItems}
-          selectedWallet={selectedName}
-          onSelect={(name) => {
-            if (pickerView === "wallet-src") {
-              setSrcWallet(name);
-              setLastWallet(name);
-            } else {
-              setDstWallet(name);
-              setLastTransferTarget(name);
-            }
-            setPickerView(null);
-          }}
-          onBack={() => setPickerView(null)}
-        />
+        <div className="px-3 pb-6 pt-1">
+          <WalletPickerPage
+            title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Pilih Dompet"}
+            wallets={walletItems}
+            selectedWallet={selectedName}
+            onSelect={(name) => {
+              if (pickerView === "wallet-src") {
+                setSrcWallet(name);
+                setLastWallet(name);
+              } else {
+                setDstWallet(name);
+                setLastTransferTarget(name);
+              }
+              setPickerView(null);
+            }}
+            onBack={() => setPickerView(null)}
+          />
+        </div>
       </BottomSheet>
     );
   }
@@ -573,30 +600,32 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       <BottomSheet
         open
         onClose={handleRequestClose}
-        className="max-h-[85dvh] bg-slate-50 px-3 pb-6 pt-1"
+        className="max-h-[85dvh] bg-slate-50"
       >
-        <CategoryPickerPage
-          title="Pilih Kategori"
-          categories={mergedCategories}
-          selectedCategory={category}
-          selectedSubcategory={subcategory}
-          initialTab={txType === "Income" ? "INCOME" : "EXPENSE"}
-          allowSubcategories
-          onSelect={(catName, subName) => {
-            setCategory(catName);
-            setSubcategory(subName);
-            setPickerView(null);
-          }}
-          onBack={() => setPickerView(null)}
-        />
+        <div className="px-3 pb-6 pt-1">
+          <CategoryPickerPage
+            title="Pilih Kategori"
+            categories={mergedCategories}
+            selectedCategory={category}
+            selectedSubcategory={subcategory}
+            initialTab={txType === "Income" ? "INCOME" : "EXPENSE"}
+            allowSubcategories
+            onSelect={(catName, subName) => {
+              setCategory(catName);
+              setSubcategory(subName);
+              setPickerView(null);
+            }}
+            onBack={() => setPickerView(null)}
+          />
+        </div>
       </BottomSheet>
     );
   }
 
   return (
     <>
-      <BottomSheet open onClose={handleRequestClose} className="px-4 pb-6 pt-1">
-        <form onSubmit={handleSubmit} className="space-y-3">
+      <BottomSheet open onClose={handleRequestClose}>
+        <form onSubmit={handleSubmit} className="space-y-3 px-4 pb-6 pt-1">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2 text-teal-800">
             <Zap className="h-5 w-5" />
@@ -644,12 +673,12 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
               }
             }}
             placeholder='Cepat: "kopi 24rb gopay"'
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            className="min-w-0 flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
           />
           <button
             type="button"
             onClick={handleApplyNatural}
-            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
+            className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-amber-600 px-3 py-2 text-xs font-semibold text-white hover:bg-amber-700"
           >
             <Sparkles className="h-3.5 w-3.5" />
             Parse
