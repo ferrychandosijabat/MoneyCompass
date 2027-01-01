@@ -2760,6 +2760,127 @@ def delete_account(account_id: int, db_path: Path | str | None = None) -> bool:
     return True
 
 
+def reset_user_financial_data(
+    scope: str = "account",
+    account_id: int | None = None,
+    reset_wallet_balances: bool = True,
+    db_path: Path | str | None = None,
+) -> dict[str, int]:
+    """Reset transactions/goals for one account or all financial data for the active user."""
+    init_db(db_path)
+    uid = get_current_user_id()
+    clean_scope = (scope or "account").strip().lower()
+    if clean_scope not in ("account", "all"):
+        raise ValueError("Scope reset harus 'account' atau 'all'.")
+
+    counts = {
+        "deleted_transactions": 0,
+        "deleted_goals": 0,
+        "deleted_budgets": 0,
+        "deleted_bills": 0,
+        "deleted_debts": 0,
+    }
+
+    with get_connection(db_path) as conn:
+        if clean_scope == "account":
+            if account_id is not None:
+                acc_row = conn.execute(
+                    "SELECT id FROM accounts WHERE id = ? AND user_id = ?",
+                    (int(account_id), uid),
+                ).fetchone()
+            else:
+                acc_row = conn.execute(
+                    "SELECT id FROM accounts WHERE user_id = ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
+                    (uid,),
+                ).fetchone()
+            if acc_row is None:
+                raise ValueError("Akun tidak ditemukan.")
+            target_acc = int(acc_row["id"])
+            wallet_names = [
+                str(r["name"])
+                for r in conn.execute(
+                    "SELECT name FROM wallets WHERE user_id = ? AND account_id = ?",
+                    (uid, target_acc),
+                ).fetchall()
+            ]
+            if wallet_names:
+                placeholders = ", ".join("?" for _ in wallet_names)
+                tx_ids = [
+                    int(r["id"])
+                    for r in conn.execute(
+                        f"""
+                        SELECT id FROM transactions
+                        WHERE user_id = ?
+                          AND (source_wallet IN ({placeholders}) OR target_wallet IN ({placeholders}))
+                        """,
+                        [uid, *wallet_names, *wallet_names],
+                    ).fetchall()
+                ]
+                if tx_ids:
+                    tx_ph = ", ".join("?" for _ in tx_ids)
+                    linked_debts = {
+                        int(r["debt_id"])
+                        for r in conn.execute(
+                            f"SELECT DISTINCT debt_id FROM debt_payments WHERE user_id = ? AND transaction_id IN ({tx_ph})",
+                            [uid, *tx_ids],
+                        ).fetchall()
+                    }
+                    conn.execute(
+                        f"DELETE FROM transaction_attachments WHERE transaction_id IN ({tx_ph})",
+                        tx_ids,
+                    )
+                    conn.execute(
+                        f"UPDATE debt_payments SET transaction_id = NULL WHERE user_id = ? AND transaction_id IN ({tx_ph})",
+                        [uid, *tx_ids],
+                    )
+                    cur_tx = conn.execute(
+                        f"DELETE FROM transactions WHERE user_id = ? AND id IN ({tx_ph})",
+                        [uid, *tx_ids],
+                    )
+                    counts["deleted_transactions"] = max(0, cur_tx.rowcount)
+                    for did in linked_debts:
+                        _recalc_debt_in_conn(conn, did)
+            if reset_wallet_balances:
+                conn.execute(
+                    "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ? AND account_id = ?",
+                    (uid, target_acc),
+                )
+            cur_g = conn.execute(
+                "DELETE FROM goals WHERE user_id = ? AND account_id = ?",
+                (uid, target_acc),
+            )
+            counts["deleted_goals"] = max(0, cur_g.rowcount)
+            return counts
+
+        # clean_scope == "all"
+        conn.execute(
+            "DELETE FROM transaction_attachments WHERE transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)",
+            (uid,),
+        )
+        conn.execute("DELETE FROM debt_payments WHERE user_id = ?", (uid,))
+        counts["deleted_debts"] = max(
+            0, conn.execute("DELETE FROM debts WHERE user_id = ?", (uid,)).rowcount
+        )
+        counts["deleted_bills"] = max(
+            0, conn.execute("DELETE FROM recurring_bills WHERE user_id = ?", (uid,)).rowcount
+        )
+        counts["deleted_budgets"] = max(
+            0, conn.execute("DELETE FROM category_budgets WHERE user_id = ?", (uid,)).rowcount
+        )
+        conn.execute("DELETE FROM quarantined_items WHERE user_id = ?", (uid,))
+        counts["deleted_goals"] = max(
+            0, conn.execute("DELETE FROM goals WHERE user_id = ?", (uid,)).rowcount
+        )
+        counts["deleted_transactions"] = max(
+            0, conn.execute("DELETE FROM transactions WHERE user_id = ?", (uid,)).rowcount
+        )
+        if reset_wallet_balances:
+            conn.execute(
+                "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ?", (uid,)
+            )
+        return counts
+
+
 # ---------------------------------------------------------------------------
 # Multi-user management (users table)
 # ---------------------------------------------------------------------------

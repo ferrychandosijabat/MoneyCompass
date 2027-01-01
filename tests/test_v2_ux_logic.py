@@ -229,7 +229,7 @@ def test_built_frontend_contains_ux_mobile_and_dark_mode_features(
         "mc_draft_budgets_form",
         "mc_last_wallet",
         "Pilih Semua Non-Duplikat",
-        "Salin Anggaran Bulan Lalu",
+        "Salin Bulan Lalu",
         "Foto Struk",
         "w-[5.5rem]",
         "sticky top-0 z-20",

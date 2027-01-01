@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { apiFetch, currentMonthKey, DashboardPayload, downloadFile } from "../lib/api";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { notifyFeedback } from "../lib/feedback";
 
 interface HealthInfo {
   status: string;
@@ -86,13 +87,15 @@ export const ExportBackup: React.FC<ExportBackupProps> = ({ isAdmin = true }) =>
       if (res.cloud_sync) {
         setHealth((prev) => (prev ? { ...prev, cloud_sync: res.cloud_sync } : prev));
       }
-      setMsg(
+      const okMsg =
         mode === "push"
           ? `Push penuh ke Turso Cloud berhasil (${res.pushed ?? 0} operasi).`
-          : `Sinkronisasi Turso Cloud selesai (${res.action || "ok"}, ${res.rows ?? res.pushed ?? 0} baris).`
-      );
+          : `Sinkronisasi Turso Cloud selesai (${res.action || "ok"}, ${res.rows ?? res.pushed ?? 0} baris).`;
+      notifyFeedback("success", okMsg);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal sinkronisasi cloud.");
+      const eMsg = err instanceof Error ? err.message : "Gagal sinkronisasi cloud.";
+      setError(eMsg);
+      notifyFeedback("error", eMsg);
     } finally {
       setSyncBusy(false);
     }
@@ -113,12 +116,13 @@ export const ExportBackup: React.FC<ExportBackupProps> = ({ isAdmin = true }) =>
         body: fd,
       });
       const c = res.counts;
-      setMsg(
-        `Restore "${file.name}" sukses! (${c.wallets ?? 0} dompet, ${c.categories ?? 0} kategori kustom, ${c.transactions ?? 0} transaksi, ${c.budgets ?? 0} budget, ${c.bills ?? 0} tagihan, ${c.debts ?? 0} hutang/piutang).`
-      );
+      const okMsg = `Restore "${file.name}" sukses! (${c.wallets ?? 0} dompet, ${c.categories ?? 0} kategori kustom, ${c.transactions ?? 0} transaksi, ${c.budgets ?? 0} budget, ${c.bills ?? 0} tagihan, ${c.debts ?? 0} hutang/piutang).`;
+      notifyFeedback("success", okMsg);
       loadMeta();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memulihkan file JSON.");
+      const eMsg = err instanceof Error ? err.message : "Gagal memulihkan file JSON.";
+      setError(eMsg);
+      notifyFeedback("error", eMsg);
     } finally {
       setRestoreBusy(false);
     }
@@ -268,11 +272,6 @@ export const ExportBackup: React.FC<ExportBackupProps> = ({ isAdmin = true }) =>
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {error}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
         </div>
       )}
 

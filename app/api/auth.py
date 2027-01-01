@@ -304,6 +304,15 @@ def _verify_raw_secret(provided: str, state: dict[str, str]) -> bool:
     return hmac.compare_digest(provided.encode("utf-8"), state["secret"].encode("utf-8"))
 
 
+def verify_active_user_secret(provided: str) -> bool:
+    """Verify the active user's PIN/password (returns True when lock is disabled)."""
+    uid = get_current_user_id()
+    state = _get_auth_state(uid)
+    if state["source"] == "none":
+        return True
+    return _verify_raw_secret((provided or "").strip(), state)
+
+
 def _verify_request_token(provided: str, state: dict[str, str]) -> bool:
     source = state["source"]
     if source == "none":

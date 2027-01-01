@@ -1036,7 +1036,7 @@ function AppShell() {
             onOpenTransaction={(tx) => setTxView({ mode: "detail", tx })}
           />
         )}
-        {tab === "insights" && <InsightsHub />}
+        {tab === "insights" && <InsightsHub accountId={activeAccountId} />}
         {tab === "import" && <StagingImport />}
         {tab === "export" && (
           <ExportBackup
@@ -1051,8 +1051,13 @@ function AppShell() {
             onPreferencesChange={setPreferences}
             onNavigate={setTab}
             authRequired={authRequired}
+            activeAccountId={activeAccountId}
             currentUsername={authState.current_user?.display_name || authState.current_user?.username}
             onLogout={handleLogout}
+            onDataReset={async () => {
+              setTxRefreshToken((n) => n + 1);
+              await loadWorkspaceMeta();
+            }}
           />
         )}
         {tab === "account" && (

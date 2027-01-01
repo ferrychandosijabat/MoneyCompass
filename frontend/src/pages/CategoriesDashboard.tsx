@@ -1118,11 +1118,6 @@ export const CategoriesDashboard: React.FC<{
             {error}
           </div>
         )}
-        {msg && (
-          <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-            {msg}
-          </div>
-        )}
 
         {/* Category Header Card with Switcher */}
         <div
@@ -1338,11 +1333,6 @@ export const CategoriesDashboard: React.FC<{
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {error}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
         </div>
       )}
 

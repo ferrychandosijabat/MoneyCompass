@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeftRight, Camera, CheckCircle2, ChevronRight, Image as ImageIcon, Loader2, Sparkles, X, Zap } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Bookmark, Camera, CheckCircle2, ChevronRight, Image as ImageIcon, Loader2, Sparkles, X, Zap } from "lucide-react";
 import { notifyFeedback } from "../lib/feedback";
 import { formatNowDisplay, mergeCategoriesWithDetails } from "../lib/formatters";
 import {
@@ -13,9 +13,11 @@ import {
   fetchCategories,
   fetchCategoryDetails,
   fetchPreferences,
+  fetchTransactionTemplates,
   fetchWallets,
   formatIDR,
   postTransactionIdempotent,
+  TransactionTemplate,
   WalletBalance,
 } from "../lib/api";
 import { BottomSheet } from "./BottomSheet";
@@ -276,6 +278,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const [receiptAttachment, setReceiptAttachment] = useState<ReceiptAttachmentDraft | null>(null);
   const [previewLightboxOpen, setPreviewLightboxOpen] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [templates, setTemplates] = useState<TransactionTemplate[]>([]);
 
   const wallets = walletItems.length > 0 ? walletItems.map((w) => w.name) : ["BCA", "SeaBank", "GoPay", "Cash"];
 
@@ -308,6 +311,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         if (ws.length > 0) setWalletItems(ws);
       })
       .catch(() => {});
+    fetchTransactionTemplates()
+      .then((items) => setTemplates(items))
+      .catch(() => setTemplates([]));
     fetchCategoryDetails("Semua")
       .then((cds) => setCatDetails(cds.details || []))
       .catch(() => {});
@@ -320,6 +326,23 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       .then((p) => setZeroMode(p.keyboard_zero_mode || "none"))
       .catch(() => {});
   }, [open, accountId]);
+
+  const applyQuickTemplate = (tpl: TransactionTemplate) => {
+    setTxType(tpl.type);
+    setAmount(tpl.amount > 0 ? String(tpl.amount) : "");
+    setCategory(tpl.type === "Transfer" ? "" : tpl.category || "");
+    setSubcategory(tpl.type === "Transfer" ? "" : tpl.subcategory || "");
+    setMemo(tpl.memo || "");
+    if (tpl.type === "Transfer" && tpl.wallet_raw && tpl.wallet_raw.includes("->")) {
+      const [fromW, toW] = tpl.wallet_raw.split("->").map((s) => s.trim());
+      if (fromW) setSrcWallet(fromW);
+      if (toW) setDstWallet(toW);
+    } else if (tpl.wallet_raw) {
+      const matched = wallets.find((w) => w.toLowerCase() === tpl.wallet_raw.toLowerCase());
+      setSrcWallet(matched || tpl.wallet_raw);
+    }
+    notifyFeedback("success", `Template "${tpl.name}" diterapkan.`);
+  };
 
   if (!open) return null;
 
@@ -586,6 +609,26 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             <X className="h-5 w-5" />
           </button>
         </div>
+
+        {/* Saved Transaction Template Chips */}
+        {templates.length > 0 && (
+          <div className="flex gap-1.5 overflow-x-auto pb-0.5">
+            {templates.map((tpl) => (
+              <button
+                key={tpl.id}
+                type="button"
+                onClick={() => applyQuickTemplate(tpl)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 hover:bg-amber-100"
+              >
+                <Bookmark className="h-3 w-3 shrink-0 text-amber-600" />
+                <span className="max-w-[9rem] truncate">{tpl.name}</span>
+                {tpl.amount > 0 && (
+                  <span className="opacity-75">· {formatIDR(tpl.amount)}</span>
+                )}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Natural Text Quick Parser */}
         <div className="flex gap-1.5">

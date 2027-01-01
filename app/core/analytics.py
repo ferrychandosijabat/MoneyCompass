@@ -556,3 +556,113 @@ def get_monthly_overview(
         "expense_structure": expense_structure,
         "calendar_days": calendar_days,
     }
+
+
+SHORT_ID_MONTHS: tuple[str, ...] = (
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "Mei",
+    "Jun",
+    "Jul",
+    "Agu",
+    "Sep",
+    "Okt",
+    "Nov",
+    "Des",
+)
+
+
+def get_multi_month_trend(
+    end_month_key: str,
+    months: int = 6,
+    account_id: int | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return chronological Income/Expense/Net totals for the last N months (Transfers excluded)."""
+    resolved = db_path or DEFAULT_DB_PATH
+    init_db(resolved)
+    clean_end = (end_month_key or "").strip()
+    if len(clean_end) != 7 or clean_end[4] != "-":
+        raise ValueError("Format bulan harus YYYY-MM.")
+    try:
+        end_year = int(clean_end[:4])
+        end_month = int(clean_end[5:7])
+        if not (1 <= end_month <= 12):
+            raise ValueError
+    except ValueError as exc:
+        raise ValueError("Format bulan harus YYYY-MM.") from exc
+
+    count = min(12, max(2, int(months or 6)))
+    fdm = int(get_preferences(db_path=resolved).get("first_day_of_month", 1))
+
+    buckets: list[dict[str, Any]] = []
+    end_idx = end_year * 12 + (end_month - 1)
+    for offset in range(count - 1, -1, -1):
+        idx = end_idx - offset
+        y = idx // 12
+        m = (idx % 12) + 1
+        mk = f"{y:04d}-{m:02d}"
+        s_d, e_d = _compute_period_bounds(mk, fdm)
+        buckets.append(
+            {
+                "month_key": mk,
+                "label": f"{SHORT_ID_MONTHS[m - 1]} {str(y)[2:]}",
+                "start_iso": f"{s_d.isoformat()} 00:00:00",
+                "end_iso": f"{e_d.isoformat()} 23:59:59",
+                "income": Decimal("0"),
+                "expense": Decimal("0"),
+            }
+        )
+
+    scope_wallets: set[str] | None = None
+    if account_id is not None:
+        ws = fetch_wallets(
+            active_only=False, include_archived=True, account_id=account_id, db_path=resolved
+        )
+        scope_wallets = {str(w["name"]) for w in ws}
+
+    first_start_iso = buckets[0]["start_iso"]
+    last_end_iso = buckets[-1]["end_iso"]
+    uid = get_current_user_id()
+
+    with get_connection(resolved) as conn:
+        rows = conn.execute(
+            """
+            SELECT timestamp, type, amount, source_wallet
+            FROM transactions
+            WHERE user_id = ?
+              AND type IN ('Income', 'Expense')
+              AND timestamp >= ?
+              AND timestamp <= ?
+            ORDER BY timestamp ASC, id ASC
+            """,
+            (uid, first_start_iso, last_end_iso),
+        ).fetchall()
+
+    for r in rows:
+        src = str(r["source_wallet"] or "").strip()
+        if scope_wallets is not None and src not in scope_wallets:
+            continue
+        ts = str(r["timestamp"])
+        tx_type = str(r["type"])
+        amt = abs(to_decimal(r["amount"]))
+        for b in buckets:
+            if b["start_iso"] <= ts <= b["end_iso"]:
+                if tx_type == "Income":
+                    b["income"] += amt
+                else:
+                    b["expense"] += amt
+                break
+
+    return [
+        {
+            "month_key": b["month_key"],
+            "label": b["label"],
+            "income": round_money(b["income"]),
+            "expense": round_money(b["expense"]),
+            "net": round_money(b["income"] - b["expense"]),
+        }
+        for b in buckets
+    ]

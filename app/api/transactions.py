@@ -13,6 +13,7 @@ from app.core.analytics import (
     get_cashflow_summary,
     get_expense_by_category,
     get_monthly_overview,
+    get_multi_month_trend,
     get_time_series_cashflow,
     get_wallet_balances,
 )
@@ -385,6 +386,20 @@ def monthly_overview_endpoint(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.get("/monthly-trend")
+def monthly_trend_endpoint(
+    end_month: str | None = Query(default=None),
+    months: int = Query(default=6, ge=2, le=12),
+    account_id: int | None = Query(default=None),
+) -> dict[str, Any]:
+    mk = end_month or date.today().strftime("%Y-%m")
+    try:
+        items = get_multi_month_trend(mk, months=months, account_id=account_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"end_month": mk, "items": items, "count": len(items)}
 
 
 @router.delete("/categories/{category_name:path}")

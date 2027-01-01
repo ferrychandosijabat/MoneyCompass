@@ -7,12 +7,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
+from app.api.auth import verify_active_user_secret
 from app.database import (
     create_account,
     delete_account,
     fetch_accounts,
     get_preferences,
     reorder_accounts,
+    reset_user_financial_data,
     update_account,
     update_preferences,
 )
@@ -33,6 +35,13 @@ class AccountUpdateRequest(BaseModel):
 
 class ReorderIdsRequest(BaseModel):
     ordered_ids: list[int]
+
+
+class ResetDataRequest(BaseModel):
+    scope: str = "account"  # "account" | "all"
+    account_id: int | None = None
+    reset_wallet_balances: bool = True
+    current_secret: str = ""
 
 
 @router.get("/accounts")
@@ -91,3 +100,18 @@ def update_preferences_endpoint(payload: dict[str, Any]) -> dict[str, Any]:
         return update_preferences(payload)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/settings/reset-data")
+def reset_data_endpoint(payload: ResetDataRequest) -> dict[str, Any]:
+    if not verify_active_user_secret(payload.current_secret):
+        raise HTTPException(status_code=401, detail="PIN / Password saat ini salah.")
+    try:
+        counts = reset_user_financial_data(
+            scope=payload.scope,
+            account_id=payload.account_id,
+            reset_wallet_balances=payload.reset_wallet_balances,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"reset": True, "counts": counts}

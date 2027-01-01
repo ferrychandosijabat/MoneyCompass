@@ -1,9 +1,12 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  ArrowLeft,
   CalendarDays,
   CheckCircle2,
+  ChevronRight,
   Flame,
   Hourglass,
+  Plus,
   Radar,
   ShieldAlert,
   Trash2,
@@ -12,12 +15,21 @@ import {
 } from "lucide-react";
 import {
   apiFetch,
+  CategoryDetail,
   DashboardPayload,
+  fetchCategoryDetails,
+  fetchWallets,
   formatIDR,
   RecurringBill,
   TransactionRow,
+  WalletBalance,
 } from "../lib/api";
-import { OptionSelect } from "../components/OptionSelect";
+import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { CategoryIcon } from "../components/CategoryVisuals";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { WalletPickerPage } from "../components/WalletPickerPage";
+import { WalletIcon } from "../components/WalletVisuals";
+import { notifyFeedback } from "../lib/feedback";
 import { generateIdempotencyKey } from "../lib/offlineQueue";
 
 interface QuarantineItem {
@@ -39,11 +51,20 @@ function formatRemaining(sec: number): string {
   return `${hrs}j ${mins}m lagi`;
 }
 
-export const InsightsHub: React.FC = () => {
+interface InsightsHubProps {
+  accountId?: number | null;
+}
+
+export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) => {
   const [dash, setDash] = useState<DashboardPayload | null>(null);
   const [txs, setTxs] = useState<TransactionRow[]>([]);
   const [bills, setBills] = useState<RecurringBill[]>([]);
   const [quarantine, setQuarantine] = useState<QuarantineItem[]>([]);
+  const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
+  const [wallets, setWallets] = useState<WalletBalance[]>([]);
+  const [viewMode, setViewMode] = useState<"hub" | "add_quarantine" | "add_split">("hub");
+  const [pickerMode, setPickerMode] = useState<null | "category" | "wallet">(null);
+  const [pendingDeleteQuarantine, setPendingDeleteQuarantine] = useState<QuarantineItem | null>(null);
   const [paydayDay, setPaydayDay] = useState<number>(() => {
     const saved = Number(localStorage.getItem("mc_payday_day") || "25");
     return saved >= 1 && saved <= 31 ? saved : 25;
@@ -68,16 +89,26 @@ export const InsightsHub: React.FC = () => {
   const loadAll = async () => {
     setErr(null);
     try {
-      const [dRes, tRes, bRes, qRes] = await Promise.all([
-        apiFetch<DashboardPayload>("/api/dashboard?period=Semua"),
-        apiFetch<{ items: TransactionRow[] }>("/api/transactions"),
+      const accQs = accountId !== null && accountId !== undefined ? `&account_id=${accountId}` : "";
+      const txQs = accountId !== null && accountId !== undefined ? `?account_id=${accountId}` : "";
+      const [dRes, tRes, bRes, qRes, cRes, wRes] = await Promise.all([
+        apiFetch<DashboardPayload>(`/api/dashboard?period=Semua${accQs}`),
+        apiFetch<{ items: TransactionRow[] }>(`/api/transactions${txQs}`),
         apiFetch<{ items: RecurringBill[] }>("/api/bills?active_only=true"),
         apiFetch<{ items: QuarantineItem[] }>("/api/quarantine"),
+        fetchCategoryDetails("Semua").catch(() => ({ details: [] as CategoryDetail[] })),
+        fetchWallets(false, false, accountId).catch(() => [] as WalletBalance[]),
       ]);
       setDash(dRes);
       setTxs(tRes.items || []);
       setBills(bRes.items || []);
       setQuarantine(qRes.items || []);
+      if (cRes.details && cRes.details.length > 0) setCatDetails(cRes.details);
+      const activeWs = wRes.filter((w) => !w.is_archived);
+      setWallets(activeWs);
+      if (activeWs.length > 0 && !activeWs.some((w) => w.name === qWallet)) {
+        setQWallet(activeWs[0].name);
+      }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal memuat modul Insights.");
     }
@@ -85,7 +116,25 @@ export const InsightsHub: React.FC = () => {
 
   useEffect(() => {
     loadAll();
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountId]);
+
+  useEffect(() => {
+    if (viewMode === "hub" && pickerMode === null) return;
+    const onBack = (e: Event) => {
+      if (pickerMode !== null) {
+        e.preventDefault();
+        setPickerMode(null);
+        return;
+      }
+      if (viewMode !== "hub") {
+        e.preventDefault();
+        setViewMode("hub");
+      }
+    };
+    window.addEventListener("mc-back", onBack);
+    return () => window.removeEventListener("mc-back", onBack);
+  }, [viewMode, pickerMode]);
 
   // 1. Safe-to-Spend & Payday Runway
   const runway = useMemo(() => {
@@ -178,10 +227,13 @@ export const InsightsHub: React.FC = () => {
         }),
       });
       setQTitle("");
-      setMsg("Item masuk karantina cool-off. Tunggu masa tunggu sebelum memutuskan beli.");
+      setViewMode("hub");
+      notifyFeedback("success", "Item masuk karantina cool-off.");
       await loadAll();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal menambah karantina.");
+      const eMsg = e instanceof Error ? e.message : "Gagal menambah karantina.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
     }
   };
 
@@ -193,28 +245,36 @@ export const InsightsHub: React.FC = () => {
         method: "POST",
         headers: { "Idempotency-Key": generateIdempotencyKey("quar") },
       });
-      setMsg(`"${item.title}" dipromosikan ke Expense.`);
+      notifyFeedback("success", `"${item.title}" dipromosikan ke Expense.`);
       await loadAll();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal mempromosikan item.");
+      const eMsg = e instanceof Error ? e.message : "Gagal mempromosikan item.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
     }
   };
 
   const handleDismiss = async (id: number) => {
     try {
       await apiFetch(`/api/quarantine/${id}/dismiss`, { method: "POST" });
+      notifyFeedback("success", "Item karantina dibatalkan.");
       await loadAll();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal membatalkan item.");
+      const eMsg = e instanceof Error ? e.message : "Gagal membatalkan item.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
     }
   };
 
   const handleDeleteQuarantine = async (id: number) => {
     try {
       await apiFetch(`/api/quarantine/${id}`, { method: "DELETE" });
+      notifyFeedback("success", "Item karantina dihapus.");
       await loadAll();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal menghapus item.");
+      const eMsg = e instanceof Error ? e.message : "Gagal menghapus item.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
     }
   };
 
@@ -242,10 +302,16 @@ export const InsightsHub: React.FC = () => {
       });
       setSplitTitle("");
       setSplitFriend("");
-      setMsg(`Dana talangan patungan ${formatIDR(receivableAmt)} dicatat ke RECEIVABLE (Debts).`);
+      setViewMode("hub");
+      notifyFeedback(
+        "success",
+        `Dana talangan patungan ${formatIDR(receivableAmt)} dicatat ke RECEIVABLE (Debts).`
+      );
       await loadAll();
     } catch (e) {
-      setErr(e instanceof Error ? e.message : "Gagal mencatat patungan.");
+      const eMsg = e instanceof Error ? e.message : "Gagal mencatat patungan.";
+      setErr(eMsg);
+      notifyFeedback("error", eMsg);
     }
   };
 
@@ -254,16 +320,247 @@ export const InsightsHub: React.FC = () => {
   );
   const splitReceivable = Math.max(0, (parseFloat(splitTotal) || 0) - splitPerPerson);
 
+  if (pickerMode === "category") {
+    return (
+      <CategoryPickerPage
+        title="Pilih Kategori"
+        categories={catDetails}
+        selectedCategory={qCategory}
+        allowSubcategories={false}
+        onSelect={(catName) => {
+          setQCategory(catName);
+          setPickerMode(null);
+        }}
+        onBack={() => setPickerMode(null)}
+      />
+    );
+  }
+
+  if (pickerMode === "wallet") {
+    return (
+      <WalletPickerPage
+        title="Pilih Dompet"
+        wallets={wallets}
+        selectedWallet={qWallet}
+        onSelect={(wName) => {
+          setQWallet(wName);
+          setPickerMode(null);
+        }}
+        onBack={() => setPickerMode(null)}
+      />
+    );
+  }
+
+  if (viewMode === "add_quarantine") {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <button
+          type="button"
+          onClick={() => setViewMode("hub")}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali
+        </button>
+
+        {err && (
+          <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            {err}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleAddQuarantine}
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        >
+          <h2 className="text-base font-bold text-slate-900">Tambah Karantina Cool-Off</h2>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Barang / Keinginan</label>
+            <input
+              value={qTitle}
+              maxLength={50}
+              onChange={(e) => setQTitle(e.target.value)}
+              placeholder="Contoh: Sepatu lari"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Nominal (IDR)</label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                value={qAmount}
+                onChange={(e) => setQAmount(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Durasi Cool-Off (jam)</label>
+              <input
+                type="number"
+                min="1"
+                max="168"
+                value={qHours}
+                onChange={(e) => setQHours(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori</label>
+            <button
+              type="button"
+              onClick={() => setPickerMode("category")}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{
+                    backgroundColor:
+                      catDetails.find((c) => c.name === qCategory)?.color || "#0F766E",
+                  }}
+                >
+                  <CategoryIcon
+                    icon={catDetails.find((c) => c.name === qCategory)?.icon || "tag"}
+                    className="h-3 w-3"
+                  />
+                </span>
+                <span className="truncate">{qCategory}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Dompet</label>
+            <button
+              type="button"
+              onClick={() => setPickerMode("wallet")}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{
+                    backgroundColor:
+                      wallets.find((w) => w.name === qWallet)?.color || "#0F766E",
+                  }}
+                >
+                  <WalletIcon
+                    icon={wallets.find((w) => w.name === qWallet)?.icon || "wallet"}
+                    className="h-3 w-3"
+                  />
+                </span>
+                <span className="truncate">{qWallet}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+          </div>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-amber-600 py-2.5 text-sm font-bold text-white hover:bg-amber-700"
+          >
+            Karantina {qHours}j
+          </button>
+        </form>
+      </div>
+    );
+  }
+
+  if (viewMode === "add_split") {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <button
+          type="button"
+          onClick={() => setViewMode("hub")}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali
+        </button>
+
+        {err && (
+          <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            {err}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleSavePatungan}
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 text-xs shadow-sm"
+        >
+          <h2 className="text-base font-bold text-slate-900">Buat Catatan Patungan</h2>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">Acara / Tagihan</label>
+            <input
+              value={splitTitle}
+              maxLength={50}
+              onChange={(e) => setSplitTitle(e.target.value)}
+              placeholder="Contoh: Makan Malam Tim"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Total Bill (IDR)</label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                value={splitTotal}
+                onChange={(e) => setSplitTotal(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block font-semibold text-slate-700">Jumlah Orang</label>
+              <input
+                type="number"
+                min="2"
+                max="50"
+                value={splitPeople}
+                onChange={(e) => setSplitPeople(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+          </div>
+          <div>
+            <label className="mb-1 block font-semibold text-slate-700">Nama Teman / Grup (opsional)</label>
+            <input
+              value={splitFriend}
+              maxLength={50}
+              onChange={(e) => setSplitFriend(e.target.value)}
+              placeholder="Contoh: Tim Kantor"
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
+          <div className="rounded-lg border border-sky-200 bg-sky-100/60 p-3 text-sky-900">
+            Porsi pribadi: <strong>{formatIDR(splitPerPerson)}</strong> · Dana talangan:{" "}
+            <strong>{formatIDR(splitReceivable)}</strong>
+          </div>
+          <button
+            type="submit"
+            className="w-full rounded-lg bg-teal-700 py-2.5 text-sm font-bold text-white hover:bg-teal-800"
+          >
+            Catat Talangan ke Debts
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {err && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {err}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
         </div>
       )}
 
@@ -326,77 +623,22 @@ export const InsightsHub: React.FC = () => {
 
       {/* 2. Impulse Quarantine (24h Cool-Off) */}
       <div className="space-y-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
-        <div className="flex items-center gap-2 text-amber-800">
-          <Hourglass className="h-5 w-5" />
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2 text-amber-800">
+            <Hourglass className="h-5 w-5" />
             <h2 className="text-base font-bold text-slate-900">
-              Impulse Quarantine (24h Cool-Off)
+              Impulse Quarantine
             </h2>
-            <p className="text-xs text-slate-600">
-              Tahan rencana belanja non-esensial selama 24 jam sebelum masuk ke Expense.
-            </p>
           </div>
-        </div>
-
-        <form onSubmit={handleAddQuarantine} className="grid grid-cols-1 gap-2 sm:grid-cols-5">
-          <input
-            value={qTitle}
-            onChange={(e) => setQTitle(e.target.value)}
-            placeholder="Barang / keinginan..."
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs sm:col-span-2"
-            required
-          />
-          <input
-            type="number"
-            min="1"
-            step="any"
-            value={qAmount}
-            onChange={(e) => setQAmount(e.target.value)}
-            placeholder="Nominal"
-            className="rounded-lg border border-slate-300 px-3 py-2 text-xs"
-            required
-          />
-          <OptionSelect
-            value={qWallet}
-            onChange={setQWallet}
-            options={(dash?.wallet_balances || []).map((w) => ({
-              value: w.name,
-              label: w.name,
-            }))}
-            title="Pilih Dompet"
-            ariaLabel="Pilih Dompet"
-            className="py-2"
-          />
           <button
-            type="submit"
-            className="rounded-lg bg-amber-700 px-3 py-2 text-xs font-bold text-white hover:bg-amber-800"
+            type="button"
+            onClick={() => setViewMode("add_quarantine")}
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-amber-700"
           >
-            Karantina {qHours}j
+            <Plus className="h-3.5 w-3.5" />
+            Tambah Karantina
           </button>
-          <div className="flex items-center gap-2 text-xs text-slate-600 sm:col-span-5">
-            <span>Kategori:</span>
-            <OptionSelect
-              value={qCategory}
-              onChange={setQCategory}
-              options={(dash?.categories || ["Belanja", "Others"]).map((c) => ({
-                value: c,
-                label: c,
-              }))}
-              title="Pilih Kategori"
-              ariaLabel="Pilih Kategori"
-              className="py-1"
-            />
-            <span>Durasi cool-off (jam):</span>
-            <input
-              type="number"
-              min="1"
-              max="168"
-              value={qHours}
-              onChange={(e) => setQHours(e.target.value)}
-              className="w-16 rounded border border-slate-300 px-2 py-1 text-xs"
-            />
-          </div>
-        </form>
+        </div>
 
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {quarantine.map((item) => (
@@ -430,8 +672,11 @@ export const InsightsHub: React.FC = () => {
                   )}
                 </div>
                 <button
-                  onClick={() => handleDeleteQuarantine(item.id)}
+                  type="button"
+                  onClick={() => setPendingDeleteQuarantine(item)}
                   className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                  title="Hapus karantina"
+                  aria-label="Hapus karantina"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -511,60 +756,24 @@ export const InsightsHub: React.FC = () => {
         </div>
 
         {/* 4. Patungan / Split Quick Note */}
-        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
+        <div className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center gap-2 text-sky-800">
             <Users className="h-5 w-5" />
             <h3 className="text-sm font-bold text-slate-900">
-              Patungan / Split Quick Note
+              Patungan / Split Bill
             </h3>
           </div>
-          <form onSubmit={handleSavePatungan} className="space-y-2.5 text-xs">
-            <input
-              value={splitTitle}
-              onChange={(e) => setSplitTitle(e.target.value)}
-              placeholder="Acara / tagihan (mis. Makan Malam Tim)"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-              required
-            />
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="number"
-                min="1"
-                step="any"
-                value={splitTotal}
-                onChange={(e) => setSplitTotal(e.target.value)}
-                placeholder="Total bill"
-                className="rounded-lg border border-slate-300 px-3 py-2"
-                required
-              />
-              <input
-                type="number"
-                min="2"
-                max="50"
-                value={splitPeople}
-                onChange={(e) => setSplitPeople(e.target.value)}
-                placeholder="Jml orang"
-                className="rounded-lg border border-slate-300 px-3 py-2"
-                required
-              />
-            </div>
-            <input
-              value={splitFriend}
-              onChange={(e) => setSplitFriend(e.target.value)}
-              placeholder="Nama teman / grup (opsional)"
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-            />
-            <div className="rounded-lg border border-sky-200 bg-sky-100/60 p-2.5 text-sky-900">
-              Porsi pribadi: <strong>{formatIDR(splitPerPerson)}</strong> · Dana talangan:{" "}
-              <strong>{formatIDR(splitReceivable)}</strong>
-            </div>
-            <button
-              type="submit"
-              className="w-full rounded-lg bg-slate-900 py-2 font-bold text-white hover:bg-slate-800"
-            >
-              Catat Talangan ke RECEIVABLE (Debts)
-            </button>
-          </form>
+          <p className="text-xs text-slate-600">
+            Hitung pembagian tagihan bersama dan langsung catat dana talangan ke menu Debts.
+          </p>
+          <button
+            type="button"
+            onClick={() => setViewMode("add_split")}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-teal-700 py-2.5 text-xs font-bold text-white hover:bg-teal-800"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Buat Catatan Patungan
+          </button>
         </div>
       </div>
 
@@ -600,6 +809,24 @@ export const InsightsHub: React.FC = () => {
           ))}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteQuarantine !== null}
+        title="Hapus Item Karantina?"
+        description={
+          pendingDeleteQuarantine
+            ? `Item "${pendingDeleteQuarantine.title}" (${formatIDR(pendingDeleteQuarantine.amount)}) akan dihapus.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteQuarantine) handleDeleteQuarantine(pendingDeleteQuarantine.id);
+          setPendingDeleteQuarantine(null);
+        }}
+        onCancel={() => setPendingDeleteQuarantine(null)}
+      />
     </div>
   );
 };

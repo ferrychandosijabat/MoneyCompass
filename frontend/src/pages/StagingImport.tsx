@@ -388,11 +388,6 @@ export const StagingImport: React.FC = () => {
           {error}
         </div>
       )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
-        </div>
-      )}
 
       {rows.length > 0 && (
         <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">

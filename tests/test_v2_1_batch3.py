@@ -22,9 +22,9 @@ def test_built_bundle_contains_batch3_mobile_ux_and_modern_modules() -> None:
         "50rb",
         "100rb",
         "Safe-to-Spend",
-        "Impulse Quarantine (24h Cool-Off)",
+        "Impulse Quarantine",
         "Subscription & Admin Leakage Radar",
-        "Patungan / Split Quick Note",
+        "Patungan / Split Bill",
         "Streak Catat:",
         "RECEIVABLE (Debts)",
     )

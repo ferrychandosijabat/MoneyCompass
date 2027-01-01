@@ -1,13 +1,26 @@
 import React, { useEffect, useState } from "react";
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import {
+  Bar,
+  BarChart,
+  CartesianGrid,
+  Cell,
+  Pie,
+  PieChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { Loader2, Sparkles } from "lucide-react";
 import { MonthHeaderBar } from "../components/MonthHeaderBar";
 import {
   apiFetch,
   BudgetStatusResponse,
   fetchMonthlyOverview,
+  fetchMonthlyTrend,
   formatIDR,
   MonthlyOverview,
+  MonthlyTrendPoint,
   Preferences,
 } from "../lib/api";
 
@@ -32,6 +45,7 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
 }) => {
   const [overview, setOverview] = useState<MonthlyOverview | null>(null);
   const [budget, setBudget] = useState<BudgetStatusResponse | null>(null);
+  const [trend, setTrend] = useState<MonthlyTrendPoint[]>([]);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -39,10 +53,12 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
     Promise.all([
       fetchMonthlyOverview(monthKey, accountId),
       apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(monthKey)}`),
+      fetchMonthlyTrend(monthKey, 6, accountId).catch(() => []),
     ])
-      .then(([ov, b]) => {
+      .then(([ov, b, tr]) => {
         setOverview(ov);
         setBudget(b);
+        setTrend(tr);
       })
       .catch(() => {})
       .finally(() => setLoading(false));
@@ -99,6 +115,66 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
               : `Akhir periode ${overview?.period_end || ""}`}
           </div>
         </div>
+      </div>
+
+      {/* 6-Month Cashflow Trend */}
+      <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <div className="mb-3 flex items-center justify-between">
+          <h3 className="text-sm font-bold text-slate-900">Tren Arus Kas (6 Bulan)</h3>
+          <div className="flex items-center gap-3 text-[11px] font-semibold">
+            <span className="inline-flex items-center gap-1 text-slate-600">
+              <span
+                className="h-2.5 w-2.5 rounded-sm"
+                style={{ backgroundColor: preferences.income_color || "#059669" }}
+              />
+              Masuk
+            </span>
+            <span className="inline-flex items-center gap-1 text-slate-600">
+              <span
+                className="h-2.5 w-2.5 rounded-sm"
+                style={{ backgroundColor: preferences.expense_color || "#DC2626" }}
+              />
+              Keluar
+            </span>
+          </div>
+        </div>
+        {trend.length === 0 ? (
+          <div className="py-6 text-center text-xs text-slate-500">
+            Belum ada data tren untuk periode ini.
+          </div>
+        ) : (
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={trend} margin={{ top: 4, right: 6, left: -12, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.25} />
+                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
+                <YAxis
+                  tick={{ fontSize: 10 }}
+                  tickFormatter={(v: number) =>
+                    v >= 1_000_000
+                      ? `${(v / 1_000_000).toFixed(1)}jt`
+                      : v >= 1_000
+                      ? `${Math.round(v / 1_000)}rb`
+                      : String(v)
+                  }
+                />
+                <Tooltip formatter={(v: number) => formatIDR(v)} />
+                <Bar
+                  dataKey="income"
+                  name="Income"
+                  fill={preferences.income_color || "#059669"}
+                  radius={[4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="expense"
+                  name="Expense"
+                  fill={preferences.expense_color || "#DC2626"}
+                  radius={[4, 4, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
 
       {/* Expense Structure Donut */}

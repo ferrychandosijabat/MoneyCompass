@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, CheckCircle2, Plus, Target, Trash2 } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Pencil, Plus, Target, Trash2 } from "lucide-react";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { WalletPickerPage } from "../components/WalletPickerPage";
@@ -12,6 +12,7 @@ import {
   fetchWallets,
   formatIDR,
   GoalItem,
+  updateGoalApi,
   WalletBalance,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
@@ -62,6 +63,7 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
   const [goals, setGoals] = useState<GoalItem[]>([]);
   const [wallets, setWallets] = useState<WalletBalance[]>([]);
   const [showForm, setShowForm] = useState(false);
+  const [editingGoalId, setEditingGoalId] = useState<number | null>(null);
   const [name, setName] = useState("");
   const [targetAmount, setTargetAmount] = useState("1000000");
   const [currentAmount, setCurrentAmount] = useState("0");
@@ -96,30 +98,84 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
       .catch(() => setWallets([]));
   }, [accountId]);
 
+  useEffect(() => {
+    if (!showForm && walletPickerGoalId === null) return;
+    const onBack = (e: Event) => {
+      if (walletPickerGoalId !== null) {
+        e.preventDefault();
+        setWalletPickerGoalId(null);
+        return;
+      }
+      if (showForm) {
+        e.preventDefault();
+        setShowForm(false);
+        setEditingGoalId(null);
+      }
+    };
+    window.addEventListener("mc-back", onBack);
+    return () => window.removeEventListener("mc-back", onBack);
+  }, [showForm, walletPickerGoalId]);
+
+  const openCreateGoal = () => {
+    setEditingGoalId(null);
+    setName("");
+    setTargetAmount("1000000");
+    setCurrentAmount("0");
+    setTargetDate("");
+    setColor("#0F766E");
+    setCurrency("IDR");
+    setErr(null);
+    setShowForm(true);
+  };
+
+  const openEditGoal = (g: GoalItem) => {
+    setEditingGoalId(g.id);
+    setName(g.name);
+    setTargetAmount(String(g.target_amount));
+    setCurrentAmount(String(g.current_amount));
+    setTargetDate(g.target_date || "");
+    setColor(g.color || "#0F766E");
+    setCurrency(g.currency || "IDR");
+    setErr(null);
+    setShowForm(true);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setErr(null);
     setMsg(null);
     try {
-      await createGoalApi({
-        name: name.trim(),
-        target_amount: Number(targetAmount),
-        current_amount: Number(currentAmount || 0),
-        target_date: targetDate || null,
-        color,
-        currency,
-        account_id: accountId || 1,
-      });
+      if (editingGoalId !== null) {
+        await updateGoalApi(editingGoalId, {
+          name: name.trim(),
+          target_amount: Number(targetAmount),
+          current_amount: Number(currentAmount || 0),
+          target_date: targetDate || null,
+          color,
+          currency,
+        });
+        notifyFeedback("success", "Goal diperbarui.");
+      } else {
+        await createGoalApi({
+          name: name.trim(),
+          target_amount: Number(targetAmount),
+          current_amount: Number(currentAmount || 0),
+          target_date: targetDate || null,
+          color,
+          currency,
+          account_id: accountId || 1,
+        });
+        notifyFeedback("success", "Goal baru berhasil dibuat.");
+      }
       setName("");
       setTargetAmount("1000000");
       setCurrentAmount("0");
       setTargetDate("");
+      setEditingGoalId(null);
       setShowForm(false);
-      setMsg("Goal baru berhasil dibuat.");
-      notifyFeedback("success", "Goal baru berhasil dibuat.");
       await load();
     } catch (e) {
-      const eMsg = e instanceof Error ? e.message : "Gagal membuat goal.";
+      const eMsg = e instanceof Error ? e.message : "Gagal menyimpan goal.";
       setErr(eMsg);
       notifyFeedback("error", eMsg);
     }
@@ -218,7 +274,9 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
           onSubmit={handleCreate}
           className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         >
-          <h2 className="text-base font-bold text-slate-900">Tambah Goal Baru</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            {editingGoalId !== null ? "Edit Goal" : "Tambah Goal Baru"}
+          </h2>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="text-xs font-semibold text-slate-700">Name</label>
@@ -329,7 +387,7 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
           </button>
           <button
             type="button"
-            onClick={() => setShowForm(true)}
+            onClick={openCreateGoal}
             className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800"
           >
             <Plus className="h-3.5 w-3.5" />
@@ -341,11 +399,6 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
       {err && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
           {err}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-          {msg}
         </div>
       )}
 
@@ -365,13 +418,26 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center justify-between gap-2">
                     <h3 className="truncate text-sm font-bold text-slate-900">{g.name}</h3>
-                    <button
-                      type="button"
-                      onClick={() => handleDelete(g.id)}
-                      className="text-slate-400 hover:text-red-600"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => openEditGoal(g)}
+                        title="Edit goal"
+                        aria-label="Edit goal"
+                        className="rounded p-0.5 text-slate-400 hover:text-teal-700"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(g.id)}
+                        title="Hapus goal"
+                        aria-label="Hapus goal"
+                        className="rounded p-0.5 text-slate-400 hover:text-red-600"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   </div>
                   <div className="text-xs font-semibold text-slate-700">
                     {formatIDR(g.current_amount)} / {formatIDR(g.target_amount)}

@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, Copy, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ChevronRight, Copy, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   apiFetch,
+  BudgetItem,
   BudgetStatusResponse,
   CategoryDetail,
   createCategory,
@@ -49,6 +51,10 @@ export const Budgets: React.FC = () => {
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [showAddPage, setShowAddPage] = useState(false);
+  const [isFixSpending, setIsFixSpending] = useState(false);
+  const [budgetName, setBudgetName] = useState("");
+  const [editingBudgetMode, setEditingBudgetMode] = useState(false);
+  const [pendingDeleteBudget, setPendingDeleteBudget] = useState<BudgetItem | null>(null);
   const {
     draft: budgetDraft,
     setField: setBudgetField,
@@ -136,12 +142,18 @@ export const Budgets: React.FC = () => {
           month_key: monthKey,
           limit_amount: limitVal,
           rollover_enabled: rollover,
+          is_fix_spending: isFixSpending,
+          name: budgetName.trim(),
         }),
       });
-      const okMsg = `Anggaran kategori ${resolvedCategory} untuk ${monthKey} tersimpan.`;
-      setInfo(okMsg);
-      notifyFeedback("success", okMsg);
+      notifyFeedback(
+        "success",
+        `Anggaran kategori ${resolvedCategory} untuk ${monthKey} tersimpan.`
+      );
       clearBudgetDraft({ category: resolvedCategory, limitAmount: "1500000", rollover: false });
+      setIsFixSpending(false);
+      setBudgetName("");
+      setEditingBudgetMode(false);
       setShowAddPage(false);
       await loadBudgets(monthKey);
     } catch (err) {
@@ -261,8 +273,40 @@ export const Budgets: React.FC = () => {
           className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         >
           <h2 className="text-base font-bold text-slate-900">
-            Tambah / Ubah Anggaran ({monthKey})
+            {editingBudgetMode ? "Edit Anggaran" : "Tambah Anggaran"} ({monthKey})
           </h2>
+          <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+            <button
+              type="button"
+              onClick={() => setIsFixSpending(false)}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                !isFixSpending ? "bg-teal-700 text-white shadow-sm" : "text-slate-600"
+              }`}
+            >
+              Budget Variabel
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsFixSpending(true)}
+              className={`rounded-lg py-2 text-xs font-semibold transition ${
+                isFixSpending ? "bg-teal-700 text-white shadow-sm" : "text-slate-600"
+              }`}
+            >
+              Fix Spending
+            </button>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">
+              Nama Label (opsional)
+            </label>
+            <input
+              value={budgetName}
+              maxLength={50}
+              onChange={(e) => setBudgetName(e.target.value)}
+              placeholder={isFixSpending ? "Contoh: Sewa Kos" : "Contoh: Makan Harian"}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            />
+          </div>
           <div>
             <div className="mb-1 flex items-center justify-between">
               <label className="text-xs font-semibold text-slate-700">
@@ -393,7 +437,12 @@ export const Budgets: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddPage(true)}
+            onClick={() => {
+              setEditingBudgetMode(false);
+              setIsFixSpending(false);
+              setBudgetName("");
+              setShowAddPage(true);
+            }}
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
           >
             <Plus className="h-4 w-4" />
@@ -405,11 +454,6 @@ export const Budgets: React.FC = () => {
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {error}
-        </div>
-      )}
-      {info && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {info}
         </div>
       )}
 
@@ -436,17 +480,23 @@ export const Budgets: React.FC = () => {
                       <CategoryIcon icon={catStyle?.icon || "tag"} className="h-4 w-4" />
                     </div>
                     <div>
-                      <h3 className="text-base font-bold text-slate-900">
-                        {item.category}
+                      <h3 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
+                        <span>{item.name || item.category}</span>
+                        {item.is_fix_spending && (
+                          <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                            FIX
+                          </span>
+                        )}
                       </h3>
                       <div className="text-xs text-slate-500">
+                        {item.name && item.name !== item.category ? `${item.category} · ` : ""}
                         Batas: {formatIDR(item.limit_amount)}
                         {item.rollover_amount > 0 &&
                           ` + Rollover ${formatIDR(item.rollover_amount)}`}
                       </div>
                     </div>
                   </div>
-                  <div className="flex items-center gap-2">
+                  <div className="flex items-center gap-1.5">
                     <span
                       className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${
                         BADGE_CLASS[item.status]
@@ -455,8 +505,27 @@ export const Budgets: React.FC = () => {
                       {item.status}
                     </span>
                     <button
-                      onClick={() => handleDelete(item.id)}
+                      type="button"
+                      onClick={() => {
+                        setEditingBudgetMode(true);
+                        setBudgetField("category", item.category);
+                        setBudgetField("limitAmount", String(item.limit_amount));
+                        setBudgetField("rollover", Boolean(item.rollover_enabled));
+                        setIsFixSpending(Boolean(item.is_fix_spending));
+                        setBudgetName(item.name || "");
+                        setShowAddPage(true);
+                      }}
+                      title="Edit anggaran"
+                      aria-label="Edit anggaran"
+                      className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-teal-700"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPendingDeleteBudget(item)}
                       title="Hapus anggaran"
+                      aria-label="Hapus anggaran"
                       className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
                     >
                       <Trash2 className="h-4 w-4" />
@@ -507,11 +576,15 @@ export const Budgets: React.FC = () => {
               <button
                 key={u.category}
                 onClick={() => {
+                  setEditingBudgetMode(false);
+                  setIsFixSpending(false);
+                  setBudgetName("");
                   setBudgetField(
                     "category",
                     categoryOptions.includes(u.category) ? u.category : "__UNLISTED__"
                   );
                   setBudgetField("limitAmount", String(Math.round(u.spent_amount)));
+                  setShowAddPage(true);
                 }}
                 className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-800 hover:border-teal-500"
               >
@@ -521,6 +594,24 @@ export const Budgets: React.FC = () => {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        open={pendingDeleteBudget !== null}
+        title="Hapus Anggaran?"
+        description={
+          pendingDeleteBudget
+            ? `Anggaran "${pendingDeleteBudget.name || pendingDeleteBudget.category}" (${formatIDR(pendingDeleteBudget.limit_amount)}) akan dihapus permanen.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteBudget) handleDelete(pendingDeleteBudget.id);
+          setPendingDeleteBudget(null);
+        }}
+        onCancel={() => setPendingDeleteBudget(null)}
+      />
     </div>
   );
 };

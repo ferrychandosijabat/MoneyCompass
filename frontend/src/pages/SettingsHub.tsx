@@ -28,6 +28,7 @@ import {
   deleteAccountApi,
   Preferences,
   reorderAccountsApi,
+  resetFinancialDataApi,
   savePreferences,
   updateAccountApi,
 } from "../lib/api";
@@ -44,8 +45,10 @@ interface SettingsHubProps {
   onPreferencesChange: (next: Preferences) => void;
   onNavigate: (tab: string) => void;
   authRequired?: boolean;
+  activeAccountId?: number | null;
   currentUsername?: string;
   onLogout?: () => void;
+  onDataReset?: () => void | Promise<void>;
 }
 
 const MANAGEMENT_ITEMS = [
@@ -68,8 +71,10 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   onPreferencesChange,
   onNavigate,
   authRequired = false,
+  activeAccountId = null,
   currentUsername,
   onLogout,
+  onDataReset,
 }) => {
   const { isDark, toggleTheme, accent, setAccent } = useTheme();
   const [newAccName, setNewAccName] = useState("");
@@ -80,8 +85,14 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
     account: true,
     balance: true,
     config: true,
+    reset: true,
   });
-  const [msg, setMsg] = useState<string | null>(null);
+  const [resetScope, setResetScope] = useState<"account" | "all">("account");
+  const [resetBalances, setResetBalances] = useState(true);
+  const [resetSecret, setResetSecret] = useState("");
+  const [confirmResetOpen, setConfirmResetOpen] = useState(false);
+  const [resetBusy, setResetBusy] = useState(false);
+  const [, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [pendingDeleteAcc, setPendingDeleteAcc] = useState<AccountItem | null>(null);
 
@@ -152,11 +163,6 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
       {err && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-800">
           {err}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-semibold text-emerald-800">
-          {msg}
         </div>
       )}
 
@@ -614,6 +620,116 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
           </button>
         </section>
       )}
+
+      {/* Reset Data (Start Fresh) */}
+      <section className="rounded-xl border border-red-200 bg-white p-4 shadow-sm">
+        <button
+          type="button"
+          onClick={() => toggleSection("reset")}
+          aria-expanded={openSections.reset}
+          className="flex w-full items-center justify-between text-left"
+        >
+          <h2 className="text-sm font-bold text-red-700">Reset Data (Mulai Baru)</h2>
+          {openSections.reset ? (
+            <ChevronUp className="h-4 w-4 text-slate-500" />
+          ) : (
+            <ChevronDown className="h-4 w-4 text-slate-500" />
+          )}
+        </button>
+
+        {openSections.reset && (
+          <div className="mt-3 space-y-3 text-xs">
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-slate-200 bg-slate-50 p-1">
+              <button
+                type="button"
+                onClick={() => setResetScope("account")}
+                className={`rounded-lg py-2 font-semibold transition ${
+                  resetScope === "account"
+                    ? "bg-red-700 text-white shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                Akun Aktif Saja
+              </button>
+              <button
+                type="button"
+                onClick={() => setResetScope("all")}
+                className={`rounded-lg py-2 font-semibold transition ${
+                  resetScope === "all"
+                    ? "bg-red-700 text-white shadow-sm"
+                    : "text-slate-600"
+                }`}
+              >
+                Semua Data Saya
+              </button>
+            </div>
+            <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
+              <input
+                type="checkbox"
+                checked={resetBalances}
+                onChange={(e) => setResetBalances(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+              <span>Reset saldo awal dompet ke Rp 0</span>
+            </label>
+            {authRequired && (
+              <input
+                type="password"
+                value={resetSecret}
+                onChange={(e) => setResetSecret(e.target.value)}
+                placeholder="Konfirmasi PIN / Password Anda"
+                className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs"
+              />
+            )}
+            <button
+              type="button"
+              disabled={resetBusy || (authRequired && !resetSecret.trim())}
+              onClick={() => setConfirmResetOpen(true)}
+              className="w-full rounded-lg bg-red-700 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
+            >
+              {resetBusy ? "Mereset..." : "Reset Data..."}
+            </button>
+          </div>
+        )}
+      </section>
+
+      <ConfirmDialog
+        open={confirmResetOpen}
+        title={resetScope === "all" ? "Reset Semua Data?" : "Reset Data Akun Aktif?"}
+        description={
+          resetScope === "all"
+            ? "Seluruh transaksi, anggaran, tagihan, hutang, dan goal milik Anda akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+            : "Seluruh transaksi dan goal pada akun aktif akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+        }
+        confirmLabel="Ya, Reset Data"
+        danger
+        onConfirm={async () => {
+          setConfirmResetOpen(false);
+          setResetBusy(true);
+          setErr(null);
+          try {
+            const res = await resetFinancialDataApi({
+              scope: resetScope,
+              account_id: resetScope === "account" ? activeAccountId : null,
+              reset_wallet_balances: resetBalances,
+              current_secret: resetSecret.trim(),
+            });
+            setResetSecret("");
+            notifyFeedback(
+              "success",
+              `Data direset (${res.counts.deleted_transactions ?? 0} transaksi dihapus).`
+            );
+            await onDataReset?.();
+          } catch (e) {
+            const eMsg = e instanceof Error ? e.message : "Gagal mereset data.";
+            setErr(eMsg);
+            notifyFeedback("error", eMsg);
+          } finally {
+            setResetBusy(false);
+          }
+        }}
+        onCancel={() => setConfirmResetOpen(false)}
+      />
 
       <ConfirmDialog
         open={pendingDeleteAcc !== null}

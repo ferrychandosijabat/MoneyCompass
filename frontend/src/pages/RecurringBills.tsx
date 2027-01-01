@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Bell, CheckCircle2, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, CheckCircle2, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { OptionSelect } from "../components/OptionSelect";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -42,6 +43,10 @@ export const RecurringBills: React.FC = () => {
   const [walletList, setWalletList] = useState<WalletBalance[]>([]);
   const [pickerView, setPickerView] = useState<null | "category" | "wallet">(null);
   const [showAddPage, setShowAddPage] = useState(false);
+  const [editingBillId, setEditingBillId] = useState<number | null>(null);
+  const [futurePreview, setFuturePreview] = useState(true);
+  const [billActive, setBillActive] = useState(true);
+  const [pendingDeleteBill, setPendingDeleteBill] = useState<RecurringBill | null>(null);
   const {
     draft: billDraft,
     setField: setBillField,
@@ -116,37 +121,70 @@ export const RecurringBills: React.FC = () => {
     return () => window.removeEventListener("mc-back", onBack);
   }, [showAddPage, pickerView]);
 
+  const openCreateBill = () => {
+    setEditingBillId(null);
+    setFuturePreview(true);
+    setBillActive(true);
+    setError(null);
+    setShowAddPage(true);
+  };
+
+  const openEditBill = (bill: RecurringBill) => {
+    setEditingBillId(bill.id);
+    setBillField("title", bill.title);
+    setBillField("category", bill.category);
+    setBillField("wallet", bill.wallet);
+    setBillField("amount", String(bill.amount));
+    setBillField("frequency", bill.frequency);
+    setBillField("dueDay", String(bill.due_day));
+    setBillField("nextDue", bill.next_due_date);
+    setBillField("remindDays", String(bill.auto_remind_days));
+    setFuturePreview(bill.future_preview_enabled !== false);
+    setBillActive(bill.is_active !== false);
+    setError(null);
+    setShowAddPage(true);
+  };
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
     setMsg(null);
     const resolvedCat =
       category === "__UNLISTED__" || !categories.includes(category) ? "Others" : category;
+    const payload = {
+      title,
+      category: resolvedCat,
+      wallet,
+      amount: parseFloat(amount),
+      frequency,
+      due_day: parseInt(dueDay, 10) || 1,
+      next_due_date: nextDue,
+      auto_remind_days: parseInt(remindDays, 10) || 3,
+      is_active: billActive,
+      future_preview_enabled: futurePreview,
+    };
     try {
-      await apiFetch("/api/bills", {
-        method: "POST",
-        body: JSON.stringify({
-          title,
-          category: resolvedCat,
-          wallet,
-          amount: parseFloat(amount),
-          frequency,
-          due_day: parseInt(dueDay, 10) || 1,
-          next_due_date: nextDue,
-          auto_remind_days: parseInt(remindDays, 10) || 3,
-          is_active: true,
-        }),
-      });
-      const okMsg = `Tagihan "${title}" berhasil ditambahkan.`;
-      setMsg(okMsg);
-      notifyFeedback("success", okMsg);
+      if (editingBillId !== null) {
+        await apiFetch(`/api/bills/${editingBillId}`, {
+          method: "PUT",
+          body: JSON.stringify(payload),
+        });
+        notifyFeedback("success", `Tagihan "${title}" diperbarui.`);
+      } else {
+        await apiFetch("/api/bills", {
+          method: "POST",
+          body: JSON.stringify(payload),
+        });
+        notifyFeedback("success", `Tagihan "${title}" berhasil ditambahkan.`);
+      }
       clearBillDraft({
         nextDue: new Date().toISOString().slice(0, 10),
       });
+      setEditingBillId(null);
       setShowAddPage(false);
       await loadBills();
     } catch (err) {
-      const eMsg = err instanceof Error ? err.message : "Gagal menambah tagihan.";
+      const eMsg = err instanceof Error ? err.message : "Gagal menyimpan tagihan.";
       setError(eMsg);
       notifyFeedback("error", eMsg);
     }
@@ -255,7 +293,9 @@ export const RecurringBills: React.FC = () => {
           onSubmit={handleCreate}
           className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
         >
-          <h2 className="text-base font-bold text-slate-900">Tambah Tagihan Rutin</h2>
+          <h2 className="text-base font-bold text-slate-900">
+            {editingBillId !== null ? "Edit Tagihan Rutin" : "Tambah Tagihan Rutin"}
+          </h2>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">Nama Tagihan</label>
             <input
@@ -371,6 +411,26 @@ export const RecurringBills: React.FC = () => {
               />
             </div>
           </div>
+          <div className="space-y-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs">
+            <label className="flex cursor-pointer items-center justify-between gap-2 font-semibold text-slate-800">
+              <span>Tampilkan Pratinjau di Kalender (Future Recurring)</span>
+              <input
+                type="checkbox"
+                checked={futurePreview}
+                onChange={(e) => setFuturePreview(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-2 font-semibold text-slate-800">
+              <span>Tagihan Aktif</span>
+              <input
+                type="checkbox"
+                checked={billActive}
+                onChange={(e) => setBillActive(e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300 text-teal-700"
+              />
+            </label>
+          </div>
           <div className="flex items-center gap-2 pt-2">
             <button
               type="submit"
@@ -410,7 +470,7 @@ export const RecurringBills: React.FC = () => {
           </button>
           <button
             type="button"
-            onClick={() => setShowAddPage(true)}
+            onClick={openCreateBill}
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
           >
             <Plus className="h-4 w-4" />
@@ -422,11 +482,6 @@ export const RecurringBills: React.FC = () => {
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {error}
-        </div>
-      )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
         </div>
       )}
 
@@ -448,6 +503,16 @@ export const RecurringBills: React.FC = () => {
                   >
                     {bill.due_status}
                   </span>
+                  {bill.future_preview_enabled !== false && (
+                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
+                      Kalender
+                    </span>
+                  )}
+                  {bill.is_active === false && (
+                    <span className="rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                      Nonaktif
+                    </span>
+                  )}
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
                   {bill.category} · {bill.wallet} · {bill.frequency} (tgl {bill.due_day})
@@ -466,13 +531,26 @@ export const RecurringBills: React.FC = () => {
                 <div className="text-lg font-bold text-slate-900">
                   {formatIDR(bill.amount)}
                 </div>
-                <button
-                  onClick={() => handleDelete(bill.id)}
-                  className="mt-1 rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
-                  title="Hapus tagihan"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="mt-1 flex justify-end gap-1">
+                  <button
+                    type="button"
+                    onClick={() => openEditBill(bill)}
+                    className="rounded p-1 text-slate-400 hover:bg-slate-100 hover:text-teal-700"
+                    title="Edit tagihan"
+                    aria-label="Edit tagihan"
+                  >
+                    <Pencil className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDeleteBill(bill)}
+                    className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                    title="Hapus tagihan"
+                    aria-label="Hapus tagihan"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             </div>
 
@@ -488,10 +566,28 @@ export const RecurringBills: React.FC = () => {
 
         {bills.length === 0 && (
           <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2">
-            Belum ada tagihan berulang. Tambahkan tagihan rutin Anda di form atas.
+            Belum ada tagihan berulang. Tekan <strong>Tambah Tagihan</strong> untuk mulai.
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={pendingDeleteBill !== null}
+        title="Hapus Tagihan Rutin?"
+        description={
+          pendingDeleteBill
+            ? `Tagihan "${pendingDeleteBill.title}" (${formatIDR(pendingDeleteBill.amount)}) akan dihapus permanen.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteBill) handleDelete(pendingDeleteBill.id);
+          setPendingDeleteBill(null);
+        }}
+        onCancel={() => setPendingDeleteBill(null)}
+      />
     </div>
   );
 };

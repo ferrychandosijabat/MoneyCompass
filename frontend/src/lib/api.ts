@@ -500,6 +500,67 @@ export async function createGoalApi(payload: {
   return res.item;
 }
 
+export interface MonthlyTrendPoint {
+  month_key: string;
+  label: string;
+  income: number;
+  expense: number;
+  net: number;
+}
+
+export async function fetchMonthlyTrend(
+  endMonth: string,
+  months = 6,
+  accountId?: number | null
+): Promise<MonthlyTrendPoint[]> {
+  const params = new URLSearchParams({
+    end_month: endMonth,
+    months: String(months),
+  });
+  if (accountId !== undefined && accountId !== null) {
+    params.set("account_id", String(accountId));
+  }
+  const res = await apiFetch<{ items: MonthlyTrendPoint[] }>(
+    `/api/monthly-trend?${params.toString()}`
+  );
+  return res.items || [];
+}
+
+export async function updateGoalApi(
+  goalId: number,
+  payload: Partial<{
+    name: string;
+    target_amount: number;
+    current_amount: number;
+    target_date: string | null;
+    color: string;
+    currency: string;
+    status: string;
+    memo: string;
+  }>
+): Promise<GoalItem> {
+  const res = await apiFetch<{ item: GoalItem }>(`/api/goals/${goalId}`, {
+    method: "PUT",
+    body: JSON.stringify(payload),
+  });
+  return res.item;
+}
+
+export async function resetFinancialDataApi(payload: {
+  scope: "account" | "all";
+  account_id?: number | null;
+  reset_wallet_balances?: boolean;
+  current_secret?: string;
+}): Promise<{ reset: boolean; counts: Record<string, number> }> {
+  return apiFetch<{ reset: boolean; counts: Record<string, number> }>(
+    "/api/settings/reset-data",
+    {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }
+  );
+}
+
 export async function contributeGoalApi(
   goalId: number,
   amount: number,

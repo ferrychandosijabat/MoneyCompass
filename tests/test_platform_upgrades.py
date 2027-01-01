@@ -416,3 +416,163 @@ def test_transaction_templates_crud_and_isolation(tmp_path: Path, monkeypatch) -
         )
         assert user2.get("/api/transaction-templates").json()["items"] == []
         assert user2.delete(f"/api/transaction-templates/{tpl_id}").status_code == 404
+
+
+def test_monthly_trend_and_fix_spending_and_bill_goal_updates(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "trend_crud.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as client:
+        assert client.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        # Account 2 wallet
+        acc2 = client.post("/api/accounts", json={"name": "Bisnis"}).json()["item"]
+        client.post(
+            "/api/wallets",
+            json={"name": "Kas Bisnis", "initial_balance": 0.0, "account_id": acc2["id"]},
+        )
+        # Seed Nov & Dec 2026 transactions (Transfer must be excluded from trend)
+        client.post(
+            "/api/transactions",
+            json={"timestamp": "2026-11-10 09:00:00", "type": "Income", "category": "Gaji", "amount": 5000000, "memo": "Gaji Nov", "wallet_raw": "BCA"},
+        )
+        client.post(
+            "/api/transactions",
+            json={"timestamp": "2026-11-12 12:00:00", "type": "Expense", "category": "Makan", "amount": 200000, "memo": "Makan Nov", "wallet_raw": "BCA"},
+        )
+        client.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-05 10:00:00", "type": "Transfer", "category": "Transfer", "amount": 900000, "memo": "TF", "wallet_raw": "BCA -> Cash"},
+        )
+        client.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-08 10:00:00", "type": "Expense", "category": "Belanja", "amount": 300000, "memo": "Biz Exp", "wallet_raw": "Kas Bisnis"},
+        )
+
+        # Trend scoped to account 1 excludes Kas Bisnis & Transfer
+        tr = client.get("/api/monthly-trend?end_month=2026-12&months=6&account_id=1").json()["items"]
+        assert len(tr) == 6
+        nov = next(x for x in tr if x["month_key"] == "2026-11")
+        dec = next(x for x in tr if x["month_key"] == "2026-12")
+        assert nov["income"] == 5000000.0
+        assert nov["expense"] == 200000.0
+        assert nov["net"] == 4800000.0
+        assert dec["expense"] == 0.0
+
+        # Recurring bill update with future_preview_enabled
+        bill = client.post(
+            "/api/bills",
+            json={
+                "title": "Internet",
+                "category": "IndiHome",
+                "wallet": "BCA",
+                "amount": 350000,
+                "frequency": "MONTHLY",
+                "due_day": 5,
+                "next_due_date": "2027-01-05",
+                "future_preview_enabled": True,
+            },
+        ).json()["item"]
+        r_bup = client.put(
+            f"/api/bills/{bill['id']}",
+            json={"amount": 400000, "future_preview_enabled": False},
+        )
+        assert r_bup.status_code == 200
+        assert r_bup.json()["item"]["amount"] == 400000.0
+        assert r_bup.json()["item"]["future_preview_enabled"] is False
+
+        # Budget Fix Spending flag
+        r_bud = client.post(
+            "/api/budgets",
+            json={
+                "category": "Kos",
+                "month_key": "2026-12",
+                "limit_amount": 1400000,
+                "is_fix_spending": True,
+                "name": "Sewa Kos",
+            },
+        )
+        assert r_bud.status_code == 200
+        assert r_bud.json()["item"]["is_fix_spending"] is True
+
+        # Goal update
+        g = client.post("/api/goals", json={"name": "Laptop", "target_amount": 10000000}).json()["item"]
+        r_gup = client.put(f"/api/goals/{g['id']}", json={"name": "MacBook", "target_amount": 15000000})
+        assert r_gup.status_code == 200
+        assert r_gup.json()["item"]["name"] == "MacBook"
+        assert r_gup.json()["item"]["target_amount"] == 15000000.0
+
+
+def test_reset_financial_data_scopes_and_pin_guard(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "reset_data.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as admin:
+        assert admin.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        acc2 = admin.post("/api/accounts", json={"name": "Side"}).json()["item"]
+        admin.post("/api/wallets", json={"name": "Kas Side", "initial_balance": 200000.0, "account_id": acc2["id"]})
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-10 10:00:00", "type": "Expense", "category": "Makan", "amount": 50000, "memo": "Main Tx", "wallet_raw": "BCA"},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-11 10:00:00", "type": "Expense", "category": "Makan", "amount": 25000, "memo": "Side Tx", "wallet_raw": "Kas Side"},
+        )
+
+        # Wrong PIN rejected
+        assert (
+            admin.post(
+                "/api/settings/reset-data",
+                json={"scope": "account", "account_id": acc2["id"], "current_secret": "000000"},
+            ).status_code
+            == 401
+        )
+
+        # Account-scoped reset deletes only Side Tx, leaving Main Tx intact
+        r_acc = admin.post(
+            "/api/settings/reset-data",
+            json={"scope": "account", "account_id": acc2["id"], "reset_wallet_balances": True, "current_secret": "123456"},
+        )
+        assert r_acc.status_code == 200
+        assert r_acc.json()["counts"]["deleted_transactions"] == 1
+        rem_txs = admin.get("/api/transactions").json()["items"]
+        assert len(rem_txs) == 1
+        assert rem_txs[0]["memo"] == "Main Tx"
+
+    # Second user registers and adds their own tx
+    with TestClient(app) as user2:
+        assert (
+            user2.post(
+                "/api/auth/register",
+                json={"username": "keepme", "display_name": "Keep Me", "mode": "pin", "secret": "654321"},
+            ).status_code
+            == 200
+        )
+        user2.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-12 10:00:00", "type": "Expense", "category": "Makan", "amount": 10000, "memo": "User2 Tx", "wallet_raw": "Cash"},
+        )
+
+    # Admin resets ALL of admin's own data -> must NOT delete User2's tx
+    with TestClient(app) as admin2:
+        assert admin2.post("/api/auth/login", json={"username": "admin", "token": "123456"}).status_code == 200
+        r_all = admin2.post(
+            "/api/settings/reset-data",
+            json={"scope": "all", "reset_wallet_balances": True, "current_secret": "123456"},
+        )
+        assert r_all.status_code == 200
+        assert admin2.get("/api/transactions").json()["items"] == []
+
+    with TestClient(app) as user2_check:
+        assert user2_check.post("/api/auth/login", json={"username": "keepme", "token": "654321"}).status_code == 200
+        u2_txs = user2_check.get("/api/transactions").json()["items"]
+        assert len(u2_txs) == 1
+        assert u2_txs[0]["memo"] == "User2 Tx"
