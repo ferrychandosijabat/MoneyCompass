@@ -24,6 +24,7 @@ Panduan teknis untuk AI coding agent yang memelihara atau mengembangkan reposito
 7. **Single Source of Truth (Wajib Ekstrak Komponen/Utilitas Bersama)**: Jika suatu fitur, tampilan UI, atau logika digunakan di **lebih dari satu lokasi**, **wajib** dijadikan komponen bersama di `frontend/src/components/` (mis. `DailyTransactionList`, `TransactionHistoryFilterBar`, `PeriodFilterBar`, `WalletPickerPage`, `CategoryPickerPage`, `OptionSelect`, `ReorderListSheet`, `BottomSheet`, `ConfirmDialog`, `ImageLightbox`, `FeedbackHost`) atau utilitas bersama di `frontend/src/lib/` / `app/core/`. Jangan gunakan `<select>` atau `window.confirm`/`window.alert` bawaan HP; pakai `OptionSelect` dan `ConfirmDialog` / `requestConfirm`.
 8. **Multi-User Isolation**: Semua query data di `app/database.py` dan `app/core/*.py` wajib di-scope dengan `get_current_user_id()` (`ContextVar`, default `1`), yang di-bind oleh `auth_middleware` dari cookie `HttpOnly`. Data lama & default test berada di `user_id = 1`.
 9. **Istilah UI Konsisten**: Gunakan `Dompet` (bukan `Wallet`) dan `Download` (bukan `Unduh`) secara seragam di seluruh antarmuka.
+10. **Selalu Sertakan Git Command untuk Commit & Push**: Setiap kali selesai melakukan perubahan kode/dokumen, **selalu** cantumkan blok perintah PowerShell `git add ...`, `git commit -m "..."`, dan `git push` yang siap disalin di akhir jawaban (pastikan hanya mencakup file yang aman dan tidak pernah menyertakan `.env`, `data/`, `*.db*`, `*.csv`, atau `*.pdf`).
 
 ## Architecture Map
 
@@ -69,7 +70,7 @@ Sebelum commit perubahan:
    ```powershell
    .\.venv\Scripts\python.exe -m pytest -q
    ```
-   (Target: semua test lulus — saat ini **64 passed**.)
+   (Target: semua test lulus — saat ini **79 passed**.)
 2. **Frontend (jika mengubah `frontend/`):**
    ```powershell
    Push-Location frontend; npm run build; Pop-Location
@@ -80,4 +81,4 @@ Sebelum commit perubahan:
    git status -s
    ```
    Pastikan tidak ada `.env`, `.db`, `.csv`, `.pdf`, atau `data/` yang ikut ter-stage.
-4. **Deploy:** Commit di branch `main` lalu push (`git push`); Vercel otomatis build & deploy ke `https://money-compass-app.vercel.app`. Verifikasi `/api/auth/status` (`200`), `/api/health` (`200`, `last_error: null`), `/manifest.json` (`200`), dan `/assets/*.js` (`200`).
+4. **Deploy & Git Command:** Di akhir setiap perubahan, **selalu berikan perintah `git add`, `git commit`, dan `git push`** yang siap dijalankan user (tanpa menyertakan data privat/rahasia). Setelah push ke branch `main`, Vercel otomatis build & deploy ke `https://money-compass-app.vercel.app`. Verifikasi `/api/auth/status` (`200`), `/api/health` (`200`, `last_error: null`), `/manifest.json` (`200`), dan `/assets/*.js` (`200`).

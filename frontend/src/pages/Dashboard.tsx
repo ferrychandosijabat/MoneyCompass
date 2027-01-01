@@ -11,6 +11,7 @@ import {
   usePeriodFilter,
 } from "../components/PeriodFilterBar";
 import { TransactionHistoryFilterBar } from "../components/TransactionHistoryFilterBar";
+import { formatNowIsoLocal } from "../lib/formatters";
 import {
   apiFetch,
   DashboardPayload,
@@ -137,7 +138,10 @@ export const Dashboard: React.FC<Props> = ({
   const handlePayBillNow = async (billId: number) => {
     setBusyMsg("Mencatat pembayaran tagihan...");
     try {
-      await apiFetch(`/api/bills/${billId}/pay`, { method: "POST", body: "{}" });
+      await apiFetch(`/api/bills/${billId}/pay`, {
+        method: "POST",
+        body: JSON.stringify({ paid_at: formatNowIsoLocal() }),
+      });
       await loadAll();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal mencatat tagihan.");

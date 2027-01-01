@@ -17,6 +17,7 @@ import {
   WalletBalance,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
+import { formatNowIsoLocal } from "../lib/formatters";
 import { useFormDraft } from "../lib/useFormDraft";
 
 const BILL_BADGE: Record<string, string> = {
@@ -197,7 +198,10 @@ export const RecurringBills: React.FC = () => {
     try {
       const res = await apiFetch<{ bill: RecurringBill; transaction_id: number }>(
         `/api/bills/${bill.id}/pay`,
-        { method: "POST", body: "{}" }
+        {
+          method: "POST",
+          body: JSON.stringify({ paid_at: formatNowIsoLocal() }),
+        }
       );
       const okMsg = `Tagihan "${bill.title}" dicatat ke Expense (#${res.transaction_id}). Jatuh tempo berikutnya: ${res.bill.next_due_date}`;
       setMsg(okMsg);

@@ -16,7 +16,7 @@ import {
   TransactionRow,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
-import { resolveTransactionIconBg } from "../lib/formatters";
+import { formatNowIsoLocal, resolveTransactionIconBg } from "../lib/formatters";
 import { generateIdempotencyKey } from "../lib/offlineQueue";
 
 interface CalendarViewProps {
@@ -110,7 +110,7 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       await apiFetch(`/api/bills/${fr.bill_id}/pay`, {
         method: "POST",
         headers: { "Idempotency-Key": generateIdempotencyKey("bill") },
-        body: JSON.stringify({ paid_at: `${fr.due_date} 12:00:00` }),
+        body: JSON.stringify({ paid_at: formatNowIsoLocal() }),
       });
       notifyFeedback("success", `Tagihan "${fr.title}" berhasil dicatat.`);
       await loadData();
