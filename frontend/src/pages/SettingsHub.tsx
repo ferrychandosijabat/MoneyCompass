@@ -618,7 +618,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         title="Hapus Akun?"
         description={
           pendingDeleteAcc
-            ? `Hapus akun "${pendingDeleteAcc.name}"? Dompetnya akan dipindahkan ke akun lain.`
+            ? `Hapus akun "${pendingDeleteAcc.name}" beserta seluruh dompet, transaksi, dan goal di dalamnya secara permanen? Tindakan ini tidak dapat dibatalkan.`
             : ""
         }
         confirmLabel="Hapus"

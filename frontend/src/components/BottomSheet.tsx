@@ -59,7 +59,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 px-4 pb-0 pt-4 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -69,7 +69,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
           transition: dragging ? "none" : "transform 180ms ease-out",
         }}
-        className={`w-full max-w-md rounded-t-2xl border border-slate-200 bg-white shadow-2xl sm:rounded-2xl ${className}`}
+        className={`w-full max-w-md rounded-t-2xl border border-b-0 border-slate-200 bg-white shadow-2xl sm:rounded-2xl sm:border-b ${className}`}
       >
         {/* Drag-down handle indicator (>= 50% down to dismiss) */}
         <div

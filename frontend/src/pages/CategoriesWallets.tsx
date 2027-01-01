@@ -95,8 +95,9 @@ export const CategoriesWallets: React.FC<{
   const [editorMode, setEditorMode] = useState<"closed" | "create" | "edit">("closed");
   const [editingWallet, setEditingWallet] = useState<WalletBalance | null>(null);
   const [wName, setWName] = useState("");
-  const [wInitBal, setWInitBal] = useState("0");
+  const [wInitBal, setWInitBal] = useState("");
   const [wActive, setWActive] = useState(true);
+  const [wExclude, setWExclude] = useState(false);
   const [wColor, setWColor] = useState("#0F766E");
   const [wIcon, setWIcon] = useState("wallet");
   const [editorDirty, setEditorDirty] = useState(false);
@@ -314,13 +315,14 @@ export const CategoriesWallets: React.FC<{
     setEditorMode("create");
     setEditingWallet(null);
     setWActive(true);
+    setWExclude(false);
     setEditorDirty(false);
     try {
       const raw = localStorage.getItem(WALLET_CREATE_DRAFT_KEY);
       if (raw) {
         const d = JSON.parse(raw);
         setWName(d.name || "");
-        setWInitBal(d.initialBalance || "0");
+        setWInitBal(d.initialBalance && d.initialBalance !== "0" ? String(d.initialBalance) : "");
         setWColor(d.color || "#0F766E");
         setWIcon(d.icon || "wallet");
         return;
@@ -329,7 +331,7 @@ export const CategoriesWallets: React.FC<{
       // ignore
     }
     setWName("");
-    setWInitBal("0");
+    setWInitBal("");
     setWColor("#0F766E");
     setWIcon("wallet");
   };
@@ -338,8 +340,9 @@ export const CategoriesWallets: React.FC<{
     setEditorMode("edit");
     setEditingWallet(w);
     setWName(w.name);
-    setWInitBal(String(w.initial_balance));
+    setWInitBal(w.initial_balance ? String(w.initial_balance) : "");
     setWActive(w.is_active);
+    setWExclude(Boolean(w.exclude_from_balance));
     setWColor(w.color || "#0F766E");
     setWIcon(w.icon || "wallet");
     setEditorDirty(false);
@@ -362,25 +365,23 @@ export const CategoriesWallets: React.FC<{
         }
         await createWallet(wName.trim(), parseFloat(wInitBal) || 0, normalizedHex, wIcon, {
           account_id: accountId || 1,
+          exclude_from_balance: wExclude,
         });
         try {
           localStorage.removeItem(WALLET_CREATE_DRAFT_KEY);
         } catch {
           // ignore
         }
-        const okMsg = `Dompet "${wName.trim()}" berhasil ditambahkan.`;
-        setMsg(okMsg);
-        notifyFeedback("success", okMsg);
+        notifyFeedback("success", `Dompet "${wName.trim()}" berhasil ditambahkan.`);
       } else if (editorMode === "edit" && editingWallet) {
         await updateWallet(editingWallet.id, {
           initial_balance: parseFloat(wInitBal) || 0,
           is_active: wActive,
+          exclude_from_balance: wExclude,
           color: normalizedHex,
           icon: wIcon,
         });
-        const okMsg = `Tampilan & saldo awal dompet "${editingWallet.name}" disimpan.`;
-        setMsg(okMsg);
-        notifyFeedback("success", okMsg);
+        notifyFeedback("success", `Tampilan & saldo awal dompet "${editingWallet.name}" disimpan.`);
       }
       setEditorDirty(false);
       setEditorMode("closed");
@@ -399,9 +400,7 @@ export const CategoriesWallets: React.FC<{
       await deleteWallet(w.id);
       if (selectedWalletName === w.name) setSelectedWalletName(null);
       if (editingWallet?.id === w.id) setEditorMode("closed");
-      const okMsg = `Dompet "${w.name}" dihapus.`;
-      setMsg(okMsg);
-      notifyFeedback("success", okMsg);
+      notifyFeedback("success", `Dompet "${w.name}" dihapus.`);
       await loadAll();
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menghapus dompet.";
@@ -597,13 +596,33 @@ export const CategoriesWallets: React.FC<{
                   type="number"
                   step="any"
                   value={wInitBal}
+                  placeholder="0"
+                  onFocus={(e) => {
+                    if (e.target.value === "0") {
+                      setWInitBal("");
+                    }
+                  }}
                   onChange={(e) => {
-                    setWInitBal(e.target.value);
+                    const cleaned = e.target.value.replace(/^0+(?=\d)/, "");
+                    setWInitBal(cleaned);
                     setEditorDirty(true);
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={wExclude}
+                  onChange={(e) => {
+                    setWExclude(e.target.checked);
+                    setEditorDirty(true);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                />
+                Kecualikan dari Total Saldo (Exclude)
+              </label>
 
               {editorMode === "edit" && (
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
@@ -1191,11 +1210,6 @@ export const CategoriesWallets: React.FC<{
           {error}
         </div>
       )}
-      {msg && (
-        <div className="rounded-lg border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800">
-          {msg}
-        </div>
-      )}
 
       {/* Create / Customize Wallet Panel */}
       {editorMode !== "closed" && (
@@ -1278,13 +1292,33 @@ export const CategoriesWallets: React.FC<{
                   type="number"
                   step="any"
                   value={wInitBal}
+                  placeholder="0"
+                  onFocus={(e) => {
+                    if (e.target.value === "0") {
+                      setWInitBal("");
+                    }
+                  }}
                   onChange={(e) => {
-                    setWInitBal(e.target.value);
+                    const cleaned = e.target.value.replace(/^0+(?=\d)/, "");
+                    setWInitBal(cleaned);
                     setEditorDirty(true);
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 />
               </div>
+
+              <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={wExclude}
+                  onChange={(e) => {
+                    setWExclude(e.target.checked);
+                    setEditorDirty(true);
+                  }}
+                  className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                />
+                Kecualikan dari Total Saldo (Exclude)
+              </label>
 
               {editorMode === "edit" && (
                 <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-semibold text-slate-700">

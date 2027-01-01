@@ -351,3 +351,27 @@ def test_expanded_indonesian_bank_and_ewallet_parsers() -> None:
         dispatched_rows, dispatched_label = _dispatch_statement_text(text, [], "BCA")
         assert dispatched_label == expected_label
         assert len(dispatched_rows) == 2
+
+
+def test_astro_receipt_uses_total_wallet_and_belanja_bulanan() -> None:
+    from app.parsers.ocr_engine import parse_receipt_text
+
+    sample = """
+    Pesanan
+    Metode Pembayaran BCA Virtual Account
+    INV/AS/20270101/591/2852850/70431578
+    Pengiriman 20 - 35 menit
+    1x Setra Ramos Beras Premium Astro Goods 5kg Rp74.500
+    1x ABC Saus Sambal Asli Botol 270ml Rp16.500
+    Total Harga Barang Rp91.000
+    Total Biaya Layanan Rp4.000
+    Total Ongkir Rp15.000 Rp5.000
+    Total Rp100.000
+    """
+    rows, _ = parse_receipt_text(sample, source_name="astro.jpg", default_wallet="Cash")
+    assert len(rows) == 1
+    row = rows[0]
+    assert row["type"] == "Expense"
+    assert row["amount"] == -100000.0
+    assert row["wallet_raw"] == "BCA"
+    assert row["category"] == "Belanja Bulanan"

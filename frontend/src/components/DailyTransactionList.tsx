@@ -356,8 +356,10 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                         else onOpenTransaction?.(t);
                       }
                     }}
-                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition hover:bg-slate-50 ${
-                      isSelected ? "bg-teal-50/60" : ""
+                    className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition ${
+                      isSelected
+                        ? "bg-teal-50 ring-1 ring-inset ring-teal-500/40"
+                        : "hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">

@@ -50,7 +50,7 @@ export const OptionSelect: React.FC<OptionSelectProps> = ({
         onClose={() => setOpen(false)}
         className="max-h-[75dvh]"
       >
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 px-4 pb-5 pt-2">
           <h3 className="mb-2 text-sm font-bold text-slate-900">{title}</h3>
           {options.map((opt) => {
             const active = opt.value === value;

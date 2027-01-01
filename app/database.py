@@ -2600,7 +2600,7 @@ def reorder_accounts(ordered_ids: list[int], db_path: Path | str | None = None) 
 
 
 def delete_account(account_id: int, db_path: Path | str | None = None) -> bool:
-    """Delete an account if at least one other account remains for current user."""
+    """Delete an account and permanently remove all wallets, transactions, and goals under it."""
     init_db(db_path)
     uid = get_current_user_id()
     with get_connection(db_path) as conn:
@@ -2620,13 +2620,57 @@ def delete_account(account_id: int, db_path: Path | str | None = None) -> bool:
             (uid, account_id),
         ).fetchone()
         fallback_id = int(fallback["id"])
+
+        # Collect all wallet names belonging strictly to the account being deleted
+        wallet_names = [
+            str(r["name"])
+            for r in conn.execute(
+                "SELECT name FROM wallets WHERE user_id = ? AND account_id = ?",
+                (uid, account_id),
+            ).fetchall()
+        ]
+        if wallet_names:
+            placeholders = ", ".join("?" for _ in wallet_names)
+            tx_rows = conn.execute(
+                f"""
+                SELECT id FROM transactions
+                WHERE user_id = ?
+                  AND (source_wallet IN ({placeholders}) OR target_wallet IN ({placeholders}))
+                """,
+                [uid, *wallet_names, *wallet_names],
+            ).fetchall()
+            tx_ids = [int(r["id"]) for r in tx_rows]
+            if tx_ids:
+                tx_ph = ", ".join("?" for _ in tx_ids)
+                linked_debts = {
+                    int(r["debt_id"])
+                    for r in conn.execute(
+                        f"SELECT DISTINCT debt_id FROM debt_payments WHERE user_id = ? AND transaction_id IN ({tx_ph})",
+                        [uid, *tx_ids],
+                    ).fetchall()
+                }
+                conn.execute(
+                    f"DELETE FROM transaction_attachments WHERE transaction_id IN ({tx_ph})",
+                    tx_ids,
+                )
+                conn.execute(
+                    f"UPDATE debt_payments SET transaction_id = NULL WHERE user_id = ? AND transaction_id IN ({tx_ph})",
+                    [uid, *tx_ids],
+                )
+                conn.execute(
+                    f"DELETE FROM transactions WHERE user_id = ? AND id IN ({tx_ph})",
+                    [uid, *tx_ids],
+                )
+                for did in linked_debts:
+                    _recalc_debt_in_conn(conn, did)
+            conn.execute(
+                "DELETE FROM wallets WHERE user_id = ? AND account_id = ?",
+                (uid, account_id),
+            )
+
         conn.execute(
-            "UPDATE wallets SET account_id = ? WHERE user_id = ? AND account_id = ?",
-            (fallback_id, uid, account_id),
-        )
-        conn.execute(
-            "UPDATE goals SET account_id = ? WHERE user_id = ? AND account_id = ?",
-            (fallback_id, uid, account_id),
+            "DELETE FROM goals WHERE user_id = ? AND account_id = ?",
+            (uid, account_id),
         )
         conn.execute(
             "DELETE FROM accounts WHERE id = ? AND user_id = ?", (account_id, uid)

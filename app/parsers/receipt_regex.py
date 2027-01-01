@@ -484,6 +484,38 @@ def _extract_primary_amount(lines: list[str]) -> float:
     return max(fallback_vals) if fallback_vals else 0.0
 
 
+def is_astro_receipt(text: str) -> bool:
+    """Detect whether OCR text originates from an Astro order receipt."""
+    t = text or ""
+    return bool(re.search(r"(?i)(?:\binv/as/|\bastro\s+goods\b|\bastro\b)", t))
+
+
+def _extract_astro_total(lines: list[str]) -> float:
+    """Strictly extract the standalone 'Total' line on Astro receipts."""
+    for idx, line in enumerate(lines):
+        if NON_FINAL_TOTAL_RE.search(line):
+            continue
+        if re.match(r"(?i)^\s*total\b", line):
+            vals = _positive_amounts_on_line(line)
+            if vals:
+                return vals[-1]
+            if idx + 1 < len(lines) and _is_standalone_amount_line(lines[idx + 1]):
+                next_vals = _positive_amounts_on_line(lines[idx + 1])
+                if next_vals:
+                    return next_vals[-1]
+    return _extract_primary_amount(lines)
+
+
+def _extract_payment_method_wallet(text: str, default_wallet: str = "BCA") -> str:
+    """Match wallet from explicit 'Metode Pembayaran' line before falling back to full text."""
+    for line in (text or "").splitlines():
+        if re.search(r"(?i)metode\s*pembayaran", line):
+            w = _match_wallet_name(line)
+            if w:
+                return w
+    return _match_wallet_name(text or "") or default_wallet
+
+
 def extract_receipt_fields(
     lines: list[str],
     default_wallet: str = "BCA",
@@ -491,6 +523,23 @@ def extract_receipt_fields(
 ) -> dict[str, Any]:
     """Extract structured transaction fields from OCR text lines of a receipt/transfer screenshot."""
     full_text = "\n".join(lines)
+    if is_astro_receipt(full_text):
+        tx_type = "Expense"
+        wallet_raw = _extract_payment_method_wallet(full_text, default_wallet="BCA")
+        ts_iso = extract_datetime_id(full_text, fallback_dt=fallback_dt)
+        amount_abs = _extract_astro_total(lines)
+        memo = extract_merchant_memo(lines) or "Astro"
+        signed_amount = -abs(amount_abs) if amount_abs > 0 else 0.0
+        return {
+            "timestamp": ts_iso,
+            "type": tx_type,
+            "amount": signed_amount,
+            "currency": "IDR",
+            "memo": memo,
+            "wallet_raw": wallet_raw,
+            "default_category": "Belanja Bulanan",
+        }
+
     tx_type, wallet_raw = detect_wallet_and_type(full_text, default_wallet=default_wallet)
     ts_iso = extract_datetime_id(full_text, fallback_dt=fallback_dt)
     amount_abs = _extract_primary_amount(lines)

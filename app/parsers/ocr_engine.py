@@ -186,7 +186,8 @@ def parse_receipt_text(
     category = (
         "Transfer"
         if tx_type == "Transfer"
-        else categorize_transaction(memo, tx_type, db_path=resolved_db)
+        else str(fields.get("default_category") or "").strip()
+        or categorize_transaction(memo, tx_type, db_path=resolved_db)
     )
     ts_iso = fields["timestamp"]
     amount = float(fields["amount"])
