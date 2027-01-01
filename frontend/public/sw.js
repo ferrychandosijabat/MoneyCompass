@@ -1,4 +1,4 @@
-const CACHE_NAME = "money-compass-v3-shell";
+const CACHE_NAME = "money-compass-v4-shell";
 const SHELL_URLS = [
   "/",
   "/index.html",
@@ -31,6 +31,12 @@ self.addEventListener("activate", (event) => {
       )
       .then(() => self.clients.claim())
   );
+});
+
+self.addEventListener("message", (event) => {
+  if (event.data && event.data.type === "SKIP_WAITING") {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener("fetch", (event) => {
