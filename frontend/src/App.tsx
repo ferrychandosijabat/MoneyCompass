@@ -573,6 +573,8 @@ function AppShell() {
                 <input
                   type={showLoginSecret ? "text" : "password"}
                   inputMode={!authState.multi_user && authState.auth_mode === "pin" ? "numeric" : "text"}
+                  pattern={!authState.multi_user && authState.auth_mode === "pin" ? "[0-9]*" : undefined}
+                  autoComplete="off"
                   value={pin}
                   onChange={(e) =>
                     setPin(
@@ -662,6 +664,8 @@ function AppShell() {
                 <input
                   type={showRegSecret ? "text" : "password"}
                   inputMode={regMode === "pin" ? "numeric" : "text"}
+                  pattern={regMode === "pin" ? "[0-9]*" : undefined}
+                  autoComplete="off"
                   value={regSecret}
                   onChange={(e) =>
                     setRegSecret(
@@ -1054,6 +1058,7 @@ function AppShell() {
             onPreferencesChange={setPreferences}
             onNavigate={setTab}
             authRequired={authRequired}
+            authMode={authState.current_user?.auth_mode || authState.auth_mode}
             activeAccountId={activeAccountId}
             currentUsername={authState.current_user?.display_name || authState.current_user?.username}
             onLogout={handleLogout}

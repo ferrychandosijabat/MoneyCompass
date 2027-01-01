@@ -663,3 +663,83 @@ def test_monthly_overview_income_structure_and_memo_suggestions(tmp_path: Path, 
             == 200
         )
         assert user2.get("/api/transactions/memo-suggestions?q=kop").json()["items"] == []
+
+
+def test_reset_data_modes_transactions_only_and_full(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "reset_modes.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as admin:
+        assert admin.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        admin.post("/api/wallets", json={"name": "Tabungan", "initial_balance": 500000.0})
+        admin.post("/api/categories", json={"name": "Kopi", "type": "EXPENSE"})
+        admin.post(
+            "/api/goals",
+            json={"name": "Liburan", "target_amount": 3000000.0, "current_amount": 100000.0},
+        )
+        admin.post(
+            "/api/bills",
+            json={
+                "title": "Internet",
+                "category": "Kopi",
+                "wallet": "Tabungan",
+                "amount": 300000.0,
+                "frequency": "MONTHLY",
+                "due_day": 10,
+                "next_due_date": "2027-01-10",
+            },
+        )
+        admin.post(
+            "/api/debts",
+            json={"title": "Cicilan HP", "counterparty": "Toko", "debt_type": "DEBT_OWED", "principal_amount": 1000000.0},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-10 10:00:00", "type": "Expense", "category": "Kopi", "amount": 25000, "memo": "Latte", "wallet_raw": "Tabungan"},
+        )
+
+        # 1) transactions_only (keep wallet balance) -> deletes tx only, keeps goals/wallets/categories/bills/debts & balance
+        r_tx_keep = admin.post(
+            "/api/settings/reset-data",
+            json={"scope": "account", "account_id": 1, "mode": "transactions_only", "reset_wallet_balances": False, "current_secret": "123456"},
+        )
+        assert r_tx_keep.status_code == 200
+        assert r_tx_keep.json()["counts"]["deleted_transactions"] == 1
+        assert admin.get("/api/transactions").json()["items"] == []
+        assert len(admin.get("/api/goals").json()["items"]) == 1
+        wallets = admin.get("/api/wallets").json()["items"]
+        tab = next(w for w in wallets if w["name"] == "Tabungan")
+        assert tab["initial_balance"] == 500000.0
+
+        # 2) transactions_only (reset wallet balance to 0)
+        r_tx_zero = admin.post(
+            "/api/settings/reset-data",
+            json={"scope": "account", "account_id": 1, "mode": "transactions_only", "reset_wallet_balances": True, "current_secret": "123456"},
+        )
+        assert r_tx_zero.status_code == 200
+        wallets_after = admin.get("/api/wallets").json()["items"]
+        tab_after = next(w for w in wallets_after if w["name"] == "Tabungan")
+        assert tab_after["initial_balance"] == 0.0
+        assert len(admin.get("/api/goals").json()["items"]) == 1
+        assert len(admin.get("/api/bills").json()["items"]) == 1
+        assert len(admin.get("/api/debts").json()["items"]) == 1
+
+        # 3) full reset (scope="all") -> deletes wallets, categories, bills, goals, debts
+        r_full = admin.post(
+            "/api/settings/reset-data",
+            json={"scope": "all", "mode": "full", "current_secret": "123456"},
+        )
+        assert r_full.status_code == 200
+        assert r_full.json()["counts"]["deleted_wallets"] >= 1
+        assert r_full.json()["counts"]["deleted_goals"] == 1
+        assert r_full.json()["counts"]["deleted_bills"] == 1
+        assert r_full.json()["counts"]["deleted_debts"] == 1
+        assert admin.get("/api/wallets").json()["items"] == []
+        assert admin.get("/api/goals").json()["items"] == []
+        assert admin.get("/api/bills").json()["items"] == []
+        assert admin.get("/api/debts").json()["items"] == []
+        assert admin.get("/api/categories").json()["custom_items"] == []

@@ -45,6 +45,7 @@ interface SettingsHubProps {
   onPreferencesChange: (next: Preferences) => void;
   onNavigate: (tab: string) => void;
   authRequired?: boolean;
+  authMode?: string;
   activeAccountId?: number | null;
   currentUsername?: string;
   onLogout?: () => void;
@@ -71,6 +72,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   onPreferencesChange,
   onNavigate,
   authRequired = false,
+  authMode = "none",
   activeAccountId = null,
   currentUsername,
   onLogout,
@@ -88,6 +90,8 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
     reset: true,
   });
   const [resetScope, setResetScope] = useState<"account" | "all">("account");
+  const [resetAllEntities, setResetAllEntities] = useState(false);
+  const [resetTxOnly, setResetTxOnly] = useState(true);
   const [resetBalances, setResetBalances] = useState(true);
   const [resetSecret, setResetSecret] = useState("");
   const [confirmResetOpen, setConfirmResetOpen] = useState(false);
@@ -621,7 +625,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         </section>
       )}
 
-      {/* Reset Data (Start Fresh) */}
+      {/* Reset Data */}
       <section className="rounded-xl border border-red-200 bg-white p-4 shadow-sm">
         <button
           type="button"
@@ -629,7 +633,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
           aria-expanded={openSections.reset}
           className="flex w-full items-center justify-between text-left"
         >
-          <h2 className="text-sm font-bold text-red-700">Reset Data (Mulai Baru)</h2>
+          <h2 className="text-sm font-bold text-red-700">Reset Data</h2>
           {openSections.reset ? (
             <ChevronUp className="h-4 w-4 text-slate-500" />
           ) : (
@@ -663,27 +667,86 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                 Semua Data Saya
               </button>
             </div>
-            <label className="flex cursor-pointer items-center gap-2 font-semibold text-slate-700">
-              <input
-                type="checkbox"
-                checked={resetBalances}
-                onChange={(e) => setResetBalances(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-700"
-              />
-              <span>Reset saldo awal dompet ke Rp 0</span>
-            </label>
+            <div className="space-y-2">
+              <label className="flex cursor-pointer items-start gap-2 font-semibold text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={resetAllEntities}
+                  onChange={(e) => {
+                    const checked = e.target.checked;
+                    setResetAllEntities(checked);
+                    if (checked) {
+                      setResetTxOnly(false);
+                    }
+                  }}
+                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-red-700"
+                />
+                <span>
+                  Hapus semua data (termasuk dompet, kategori, recurring, goals, dan debt)
+                </span>
+              </label>
+              <div className="space-y-2">
+                <label className="flex cursor-pointer items-start gap-2 font-semibold text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={resetTxOnly}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setResetTxOnly(checked);
+                      if (checked) {
+                        setResetAllEntities(false);
+                        setResetBalances(true);
+                      }
+                    }}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-teal-700"
+                  />
+                  <span>Hanya hapus data transaksi saja</span>
+                </label>
+                {resetTxOnly && (
+                  <label className="ml-6 flex cursor-pointer items-center gap-2 font-medium text-slate-600">
+                    <input
+                      type="checkbox"
+                      checked={resetBalances}
+                      onChange={(e) => setResetBalances(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-teal-700"
+                    />
+                    <span>Reset saldo awal dompet ke Rp 0</span>
+                  </label>
+                )}
+              </div>
+              {resetScope === "account" && resetAllEntities && accounts.length > 1 && (
+                <p className="rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-900">
+                  Kategori, budget, dan debt dipakai bersama lintas akun sehingga hanya terhapus penuh saat memilih &quot;Semua Data Saya&quot;.
+                </p>
+              )}
+            </div>
             {authRequired && (
               <input
                 type="password"
+                inputMode={authMode === "pin" ? "numeric" : "text"}
+                pattern={authMode === "pin" ? "[0-9]*" : undefined}
+                autoComplete="off"
                 value={resetSecret}
-                onChange={(e) => setResetSecret(e.target.value)}
-                placeholder="Konfirmasi PIN / Password Anda"
+                onChange={(e) =>
+                  setResetSecret(
+                    authMode === "pin"
+                      ? e.target.value.replace(/\D/g, "").slice(0, 12)
+                      : e.target.value
+                  )
+                }
+                placeholder={
+                  authMode === "pin" ? "Konfirmasi PIN Anda" : "Konfirmasi PIN / Password Anda"
+                }
                 className="w-full rounded-lg border border-red-300 bg-white px-3 py-2 text-xs"
               />
             )}
             <button
               type="button"
-              disabled={resetBusy || (authRequired && !resetSecret.trim())}
+              disabled={
+                resetBusy ||
+                (!resetAllEntities && !resetTxOnly) ||
+                (authRequired && !resetSecret.trim())
+              }
               onClick={() => setConfirmResetOpen(true)}
               className="w-full rounded-lg bg-red-700 py-2 font-semibold text-white hover:bg-red-800 disabled:opacity-50"
             >
@@ -697,9 +760,13 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         open={confirmResetOpen}
         title={resetScope === "all" ? "Reset Semua Data?" : "Reset Data Akun Aktif?"}
         description={
-          resetScope === "all"
-            ? "Seluruh transaksi, anggaran, tagihan, hutang, dan goal milik Anda akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
-            : "Seluruh transaksi dan goal pada akun aktif akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+          resetAllEntities
+            ? resetScope === "all"
+              ? "Seluruh dompet, kategori, transaksi, anggaran, tagihan rutin, hutang, dan goal milik Anda akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+              : "Seluruh dompet, transaksi, goal, dan tagihan rutin terkait akun aktif akan dihapus permanen. Tindakan ini tidak dapat dibatalkan."
+            : resetScope === "all"
+            ? `Seluruh data transaksi Anda akan dihapus permanen${resetBalances ? " dan saldo awal semua dompet di-reset ke Rp 0" : ""}. Tindakan ini tidak dapat dibatalkan.`
+            : `Seluruh data transaksi pada akun aktif akan dihapus permanen${resetBalances ? " dan saldo awal dompet akun aktif di-reset ke Rp 0" : ""}. Tindakan ini tidak dapat dibatalkan.`
         }
         confirmLabel="Ya, Reset Data"
         danger
@@ -711,13 +778,16 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
             const res = await resetFinancialDataApi({
               scope: resetScope,
               account_id: resetScope === "account" ? activeAccountId : null,
-              reset_wallet_balances: resetBalances,
+              reset_wallet_balances: resetTxOnly ? resetBalances : false,
+              mode: resetAllEntities ? "full" : "transactions_only",
               current_secret: resetSecret.trim(),
             });
             setResetSecret("");
             notifyFeedback(
               "success",
-              `Data direset (${res.counts.deleted_transactions ?? 0} transaksi dihapus).`
+              resetAllEntities
+                ? `Semua data direset (${res.counts.deleted_transactions ?? 0} transaksi, ${res.counts.deleted_wallets ?? 0} dompet, ${res.counts.deleted_categories ?? 0} kategori dihapus).`
+                : `Data transaksi direset (${res.counts.deleted_transactions ?? 0} transaksi dihapus${resetBalances ? ", saldo awal ke Rp 0" : ""}).`
             );
             await onDataReset?.();
           } catch (e) {

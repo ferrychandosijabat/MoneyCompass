@@ -557,6 +557,7 @@ export async function resetFinancialDataApi(payload: {
   scope: "account" | "all";
   account_id?: number | null;
   reset_wallet_balances?: boolean;
+  mode?: "standard" | "transactions_only" | "full";
   current_secret?: string;
 }): Promise<{ reset: boolean; counts: Record<string, number> }> {
   return apiFetch<{ reset: boolean; counts: Record<string, number> }>(

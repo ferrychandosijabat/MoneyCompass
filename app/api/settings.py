@@ -41,6 +41,7 @@ class ResetDataRequest(BaseModel):
     scope: str = "account"  # "account" | "all"
     account_id: int | None = None
     reset_wallet_balances: bool = True
+    mode: str = "standard"  # "standard" | "transactions_only" | "full"
     current_secret: str = ""
 
 
@@ -111,6 +112,7 @@ def reset_data_endpoint(payload: ResetDataRequest) -> dict[str, Any]:
             scope=payload.scope,
             account_id=payload.account_id,
             reset_wallet_balances=payload.reset_wallet_balances,
+            mode=payload.mode,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

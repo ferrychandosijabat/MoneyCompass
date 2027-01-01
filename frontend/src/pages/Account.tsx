@@ -419,6 +419,17 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
             </label>
             <input
               type={showText ? "text" : "password"}
+              inputMode={
+                (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                  ? "numeric"
+                  : "text"
+              }
+              pattern={
+                (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                  ? "[0-9]*"
+                  : undefined
+              }
+              autoComplete="off"
               value={currentSecret}
               onChange={(e) => setCurrentSecret(e.target.value)}
               placeholder="Masukkan kunci yang aktif sekarang"
@@ -436,6 +447,8 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
             <input
               type={showText ? "text" : "password"}
               inputMode={mode === "pin" ? "numeric" : "text"}
+              pattern={mode === "pin" ? "[0-9]*" : undefined}
+              autoComplete="off"
               value={newSecret}
               onChange={(e) =>
                 setNewSecret(
@@ -464,6 +477,8 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
           <input
             type={showText ? "text" : "password"}
             inputMode={mode === "pin" ? "numeric" : "text"}
+            pattern={mode === "pin" ? "[0-9]*" : undefined}
+            autoComplete="off"
             value={confirmSecret}
             onChange={(e) =>
               setConfirmSecret(
@@ -499,6 +514,17 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
           </p>
           <input
             type={showText ? "text" : "password"}
+            inputMode={
+              (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                ? "numeric"
+                : "text"
+            }
+            pattern={
+              (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                ? "[0-9]*"
+                : undefined
+            }
+            autoComplete="off"
             value={disableSecret}
             onChange={(e) => setDisableSecret(e.target.value)}
             placeholder="Masukkan PIN / password saat ini"
@@ -703,6 +729,8 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
               <input
                 type={showText ? "text" : "password"}
                 inputMode={newUserMode === "pin" ? "numeric" : "text"}
+                pattern={newUserMode === "pin" ? "[0-9]*" : undefined}
+                autoComplete="off"
                 value={newUserSecret}
                 onChange={(e) =>
                   setNewUserSecret(
@@ -782,6 +810,17 @@ export function Account({ authState, onAuthChange, onLockNow }: AccountProps) {
           <div className="flex flex-wrap gap-2">
             <input
               type="password"
+              inputMode={
+                (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                  ? "numeric"
+                  : "text"
+              }
+              pattern={
+                (authState.current_user?.auth_mode || authState.auth_mode) === "pin"
+                  ? "[0-9]*"
+                  : undefined
+              }
+              autoComplete="off"
               value={selfDeleteSecret}
               onChange={(e) => setSelfDeleteSecret(e.target.value)}
               placeholder="Konfirmasi PIN / Password Anda"

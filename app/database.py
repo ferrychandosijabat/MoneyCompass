@@ -970,22 +970,28 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 "INSERT OR IGNORE INTO accounts (id, name, sort_order, is_default) VALUES (1, 'Utama', 0, 1)"
             )
 
-        wallet_count = conn.execute("SELECT COUNT(*) FROM wallets").fetchone()[0]
-        if wallet_count == 0:
-            conn.executemany(
-                "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active, color, icon) VALUES (?, 0.0, 1, ?, ?)",
-                [(w, *default_wallet_style(w)) for w in DEFAULT_WALLETS],
-            )
+        skip_seed_row = conn.execute(
+            "SELECT value FROM app_settings WHERE key = 'skip_default_seed'"
+        ).fetchone()
+        allow_default_seed = not (skip_seed_row and str(skip_seed_row[0]) == "1")
 
-        rule_count = conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0]
-        if rule_count == 0:
-            conn.executemany(
-                """
-                INSERT INTO category_rules (keyword, match_type, target_category, target_type, priority)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                SEED_CATEGORY_RULES,
-            )
+        if allow_default_seed:
+            wallet_count = conn.execute("SELECT COUNT(*) FROM wallets").fetchone()[0]
+            if wallet_count == 0:
+                conn.executemany(
+                    "INSERT OR IGNORE INTO wallets (name, initial_balance, is_active, color, icon) VALUES (?, 0.0, 1, ?, ?)",
+                    [(w, *default_wallet_style(w)) for w in DEFAULT_WALLETS],
+                )
+
+            rule_count = conn.execute("SELECT COUNT(*) FROM category_rules").fetchone()[0]
+            if rule_count == 0:
+                conn.executemany(
+                    """
+                    INSERT INTO category_rules (keyword, match_type, target_category, target_type, priority)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    SEED_CATEGORY_RULES,
+                )
 
     return resolved
 
@@ -2847,14 +2853,27 @@ def reset_user_financial_data(
     scope: str = "account",
     account_id: int | None = None,
     reset_wallet_balances: bool = True,
+    mode: str = "standard",
     db_path: Path | str | None = None,
 ) -> dict[str, int]:
-    """Reset transactions/goals for one account or all financial data for the active user."""
+    """Reset financial data for one account or all data for the active user.
+
+    Modes:
+    - "transactions_only": delete only transactions (+ attachments, unlink debt_payments);
+      optionally reset wallet initial_balance to 0.
+    - "full": delete everything in scope including wallets, categories, subcategories,
+      recurring bills, budgets, goals, debts, and quarantine items.
+    - "standard": legacy default (account: transactions + goals; all: transactions + goals +
+      budgets + bills + debts + quarantine).
+    """
     init_db(db_path)
     uid = get_current_user_id()
     clean_scope = (scope or "account").strip().lower()
     if clean_scope not in ("account", "all"):
         raise ValueError("Scope reset harus 'account' atau 'all'.")
+    clean_mode = (mode or "standard").strip().lower()
+    if clean_mode not in ("standard", "transactions_only", "full"):
+        raise ValueError("Mode reset harus 'standard', 'transactions_only', atau 'full'.")
 
     counts = {
         "deleted_transactions": 0,
@@ -2862,6 +2881,9 @@ def reset_user_financial_data(
         "deleted_budgets": 0,
         "deleted_bills": 0,
         "deleted_debts": 0,
+        "deleted_wallets": 0,
+        "deleted_categories": 0,
+        "deleted_subcategories": 0,
     }
 
     with get_connection(db_path) as conn:
@@ -2879,6 +2901,11 @@ def reset_user_financial_data(
             if acc_row is None:
                 raise ValueError("Akun tidak ditemukan.")
             target_acc = int(acc_row["id"])
+            total_user_accounts = int(
+                conn.execute(
+                    "SELECT COUNT(*) FROM accounts WHERE user_id = ?", (uid,)
+                ).fetchone()[0]
+            )
             wallet_names = [
                 str(r["name"])
                 for r in conn.execute(
@@ -2923,16 +2950,73 @@ def reset_user_financial_data(
                     counts["deleted_transactions"] = max(0, cur_tx.rowcount)
                     for did in linked_debts:
                         _recalc_debt_in_conn(conn, did)
-            if reset_wallet_balances:
-                conn.execute(
-                    "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ? AND account_id = ?",
-                    (uid, target_acc),
-                )
+
+            if clean_mode == "transactions_only":
+                if reset_wallet_balances:
+                    conn.execute(
+                        "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ? AND account_id = ?",
+                        (uid, target_acc),
+                    )
+                return counts
+
             cur_g = conn.execute(
                 "DELETE FROM goals WHERE user_id = ? AND account_id = ?",
                 (uid, target_acc),
             )
             counts["deleted_goals"] = max(0, cur_g.rowcount)
+
+            if clean_mode == "full":
+                if wallet_names:
+                    placeholders = ", ".join("?" for _ in wallet_names)
+                    counts["deleted_bills"] = max(
+                        0,
+                        conn.execute(
+                            f"DELETE FROM recurring_bills WHERE user_id = ? AND wallet IN ({placeholders})",
+                            [uid, *wallet_names],
+                        ).rowcount,
+                    )
+                    conn.execute(
+                        f"DELETE FROM quarantined_items WHERE user_id = ? AND wallet IN ({placeholders})",
+                        [uid, *wallet_names],
+                    )
+                counts["deleted_wallets"] = max(
+                    0,
+                    conn.execute(
+                        "DELETE FROM wallets WHERE user_id = ? AND account_id = ?",
+                        (uid, target_acc),
+                    ).rowcount,
+                )
+                # If this is the user's only account, also clear shared user-level entities
+                if total_user_accounts <= 1:
+                    conn.execute("DELETE FROM debt_payments WHERE user_id = ?", (uid,))
+                    counts["deleted_debts"] = max(
+                        0, conn.execute("DELETE FROM debts WHERE user_id = ?", (uid,)).rowcount
+                    )
+                    counts["deleted_bills"] += max(
+                        0, conn.execute("DELETE FROM recurring_bills WHERE user_id = ?", (uid,)).rowcount
+                    )
+                    counts["deleted_budgets"] = max(
+                        0, conn.execute("DELETE FROM category_budgets WHERE user_id = ?", (uid,)).rowcount
+                    )
+                    conn.execute("DELETE FROM quarantined_items WHERE user_id = ?", (uid,))
+                    counts["deleted_subcategories"] = max(
+                        0, conn.execute("DELETE FROM subcategories WHERE user_id = ?", (uid,)).rowcount
+                    )
+                    counts["deleted_categories"] = max(
+                        0, conn.execute("DELETE FROM categories WHERE user_id = ?", (uid,)).rowcount
+                    )
+                    conn.execute("DELETE FROM category_rules WHERE user_id = ?", (uid,))
+                    if uid == 1:
+                        conn.execute(
+                            "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('skip_default_seed', '1')"
+                        )
+                return counts
+
+            if reset_wallet_balances:
+                conn.execute(
+                    "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ? AND account_id = ?",
+                    (uid, target_acc),
+                )
             return counts
 
         # clean_scope == "all"
@@ -2940,6 +3024,23 @@ def reset_user_financial_data(
             "DELETE FROM transaction_attachments WHERE transaction_id IN (SELECT id FROM transactions WHERE user_id = ?)",
             (uid,),
         )
+        if clean_mode == "transactions_only":
+            conn.execute("UPDATE debt_payments SET transaction_id = NULL WHERE user_id = ?", (uid,))
+            counts["deleted_transactions"] = max(
+                0, conn.execute("DELETE FROM transactions WHERE user_id = ?", (uid,)).rowcount
+            )
+            all_debts = [
+                int(r["id"])
+                for r in conn.execute("SELECT id FROM debts WHERE user_id = ?", (uid,)).fetchall()
+            ]
+            for did in all_debts:
+                _recalc_debt_in_conn(conn, did)
+            if reset_wallet_balances:
+                conn.execute(
+                    "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ?", (uid,)
+                )
+            return counts
+
         conn.execute("DELETE FROM debt_payments WHERE user_id = ?", (uid,))
         counts["deleted_debts"] = max(
             0, conn.execute("DELETE FROM debts WHERE user_id = ?", (uid,)).rowcount
@@ -2957,6 +3058,23 @@ def reset_user_financial_data(
         counts["deleted_transactions"] = max(
             0, conn.execute("DELETE FROM transactions WHERE user_id = ?", (uid,)).rowcount
         )
+        if clean_mode == "full":
+            counts["deleted_wallets"] = max(
+                0, conn.execute("DELETE FROM wallets WHERE user_id = ?", (uid,)).rowcount
+            )
+            counts["deleted_subcategories"] = max(
+                0, conn.execute("DELETE FROM subcategories WHERE user_id = ?", (uid,)).rowcount
+            )
+            counts["deleted_categories"] = max(
+                0, conn.execute("DELETE FROM categories WHERE user_id = ?", (uid,)).rowcount
+            )
+            conn.execute("DELETE FROM category_rules WHERE user_id = ?", (uid,))
+            if uid == 1:
+                conn.execute(
+                    "INSERT OR REPLACE INTO app_settings (key, value) VALUES ('skip_default_seed', '1')"
+                )
+            return counts
+
         if reset_wallet_balances:
             conn.execute(
                 "UPDATE wallets SET initial_balance = 0.0 WHERE user_id = ?", (uid,)
