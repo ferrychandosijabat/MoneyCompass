@@ -65,7 +65,7 @@ export const ReorderListSheet: React.FC<ReorderListSheetProps> = ({
       onClose={() => !saving && onClose()}
       className="max-h-[85dvh]"
     >
-      <div className="space-y-3">
+      <div className="space-y-3 px-4 pb-5 pt-2">
         <h3 className="text-sm font-bold text-slate-900">{title}</h3>
         <div className="space-y-2">
           {list.map((item, idx) => (

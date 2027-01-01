@@ -1175,7 +1175,7 @@ export const Debts: React.FC = () => {
 
         {/* Increase Principal BottomSheet */}
         <BottomSheet open={increaseOpen} onClose={() => setIncreaseOpen(false)}>
-          <form onSubmit={handleIncreasePrincipal} className="space-y-3">
+          <form onSubmit={handleIncreasePrincipal} className="space-y-3 px-4 pb-5 pt-2">
             <h3 className="text-sm font-bold text-slate-900">
               Tambah Pokok ({d.title})
             </h3>

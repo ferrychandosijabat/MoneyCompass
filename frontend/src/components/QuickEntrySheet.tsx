@@ -546,7 +546,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       <BottomSheet
         open
         onClose={handleRequestClose}
-        className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
+        className="max-h-[85dvh] bg-slate-50 px-3 pb-6 pt-1"
       >
         <WalletPickerPage
           title={pickerView === "wallet-dst" ? "Pilih Dompet Tujuan" : "Pilih Dompet"}
@@ -573,7 +573,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
       <BottomSheet
         open
         onClose={handleRequestClose}
-        className="max-h-[85vh] overflow-y-auto bg-slate-50 p-3 pb-6"
+        className="max-h-[85dvh] bg-slate-50 px-3 pb-6 pt-1"
       >
         <CategoryPickerPage
           title="Pilih Kategori"

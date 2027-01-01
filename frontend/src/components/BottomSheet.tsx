@@ -1,5 +1,29 @@
 import React, { useEffect, useRef, useState } from "react";
 
+let openSheetCount = 0;
+let prevBodyOverflow = "";
+let prevDocOverflow = "";
+
+function lockBackgroundScroll() {
+  if (typeof document === "undefined") return;
+  if (openSheetCount === 0) {
+    prevBodyOverflow = document.body.style.overflow;
+    prevDocOverflow = document.documentElement.style.overflow;
+    document.body.style.overflow = "hidden";
+    document.documentElement.style.overflow = "hidden";
+  }
+  openSheetCount += 1;
+}
+
+function unlockBackgroundScroll() {
+  if (typeof document === "undefined") return;
+  openSheetCount = Math.max(0, openSheetCount - 1);
+  if (openSheetCount === 0) {
+    document.body.style.overflow = prevBodyOverflow;
+    document.documentElement.style.overflow = prevDocOverflow;
+  }
+}
+
 interface BottomSheetProps {
   open: boolean;
   onClose: () => void;
@@ -9,7 +33,8 @@ interface BottomSheetProps {
 
 /**
  * Reusable mobile-friendly BottomSheet with a visible drag-down handle.
- * Dragging the sheet down past 50% of its height closes it automatically.
+ * Locks background scroll while open (safe for nested sheets) and scrolls content inside.
+ * Dragging the handle down past 50% of its height closes it automatically.
  */
 export const BottomSheet: React.FC<BottomSheetProps> = ({
   open,
@@ -27,7 +52,12 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
       setDragY(0);
       setDragging(false);
       startYRef.current = null;
+      return;
     }
+    lockBackgroundScroll();
+    return () => {
+      unlockBackgroundScroll();
+    };
   }, [open]);
 
   if (!open) return null;
@@ -59,7 +89,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/50 px-4 pb-0 pt-4 sm:items-center sm:p-4"
+      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/50 px-3 pb-0 pt-6 sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -69,7 +99,7 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
           transform: dragY > 0 ? `translateY(${dragY}px)` : undefined,
           transition: dragging ? "none" : "transform 180ms ease-out",
         }}
-        className={`w-full max-w-md rounded-t-2xl border border-b-0 border-slate-200 bg-white shadow-2xl sm:rounded-2xl sm:border-b ${className}`}
+        className={`flex max-h-[85dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl border border-b-0 border-slate-200 bg-white shadow-2xl sm:rounded-2xl sm:border-b ${className}`}
       >
         {/* Drag-down handle indicator (>= 50% down to dismiss) */}
         <div
@@ -96,11 +126,13 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
               endDrag();
             }
           }}
-          className="flex cursor-grab touch-none flex-col items-center pb-1 pt-2.5 active:cursor-grabbing"
+          className="flex shrink-0 cursor-grab touch-none flex-col items-center pb-1.5 pt-2.5 active:cursor-grabbing"
         >
           <span className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-slate-600" />
         </div>
-        {children}
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+          {children}
+        </div>
       </div>
     </div>
   );
