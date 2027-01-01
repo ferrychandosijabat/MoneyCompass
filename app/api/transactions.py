@@ -314,7 +314,7 @@ def reorder_categories_endpoint(payload: CategoryReorderRequest) -> dict[str, An
     return {"items": fetch_categories_with_stats()}
 
 
-@router.put("/categories/{category_name}")
+@router.put("/categories/{category_name:path}")
 def update_category_style_endpoint(
     category_name: str, payload: CategoryStyleUpdate
 ) -> dict[str, Any]:
@@ -387,7 +387,7 @@ def monthly_overview_endpoint(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@router.delete("/categories/{category_name}")
+@router.delete("/categories/{category_name:path}")
 def delete_category_endpoint(category_name: str) -> dict[str, Any]:
     try:
         res = delete_category(category_name)
