@@ -55,6 +55,7 @@ _SENSITIVE_SETTING_KEYS = {
     "allow_public_register",
     "auth_rate_limits",
     "register_invite_code",
+    "tx_templates",
 }
 
 
@@ -2405,6 +2406,72 @@ def _scoped_pref_key(key: str, uid: int | None = None) -> str:
     if active_uid <= 1 or key in _SENSITIVE_SETTING_KEYS:
         return key
     return f"u{active_uid}:{key}"
+
+
+def _scoped_user_setting_key(key: str, uid: int | None = None) -> str:
+    """Scope any per-user app_settings key (including non-preference data like tx_templates)."""
+    active_uid = get_current_user_id() if uid is None else int(uid)
+    return key if active_uid <= 1 else f"u{active_uid}:{key}"
+
+
+def list_transaction_templates(db_path: Path | str | None = None) -> list[dict[str, Any]]:
+    """Return saved reusable transaction templates for the active user."""
+    import json
+
+    raw = get_app_setting(_scoped_user_setting_key("tx_templates"), "[]", db_path=db_path).strip()
+    if not raw:
+        return []
+    try:
+        items = json.loads(raw)
+        return items if isinstance(items, list) else []
+    except Exception:
+        return []
+
+
+def create_transaction_template(
+    *,
+    name: str,
+    tx_type: str,
+    category: str = "",
+    subcategory: str = "",
+    amount: float = 0.0,
+    memo: str = "",
+    wallet_raw: str = "",
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Save a reusable transaction template for the active user."""
+    import json
+    import secrets
+
+    clean_name = (name or "").strip()
+    if not clean_name:
+        raise ValueError("Nama template tidak boleh kosong.")
+    items = list_transaction_templates(db_path=db_path)
+    new_item: dict[str, Any] = {
+        "id": secrets.token_hex(6),
+        "name": clean_name,
+        "type": tx_type if tx_type in VALID_TYPES else "Expense",
+        "category": (category or "").strip(),
+        "subcategory": (subcategory or "").strip(),
+        "amount": round_money(abs(float(amount or 0.0))),
+        "memo": (memo or "").strip(),
+        "wallet_raw": (wallet_raw or "").strip(),
+    }
+    items.insert(0, new_item)
+    set_app_setting(_scoped_user_setting_key("tx_templates"), json.dumps(items), db_path=db_path)
+    return new_item
+
+
+def delete_transaction_template(template_id: str, db_path: Path | str | None = None) -> bool:
+    """Delete a saved transaction template for the active user."""
+    import json
+
+    items = list_transaction_templates(db_path=db_path)
+    kept = [it for it in items if str(it.get("id")) != str(template_id)]
+    if len(kept) == len(items):
+        return False
+    set_app_setting(_scoped_user_setting_key("tx_templates"), json.dumps(kept), db_path=db_path)
+    return True
 
 
 def get_preferences(db_path: Path | str | None = None) -> dict[str, Any]:

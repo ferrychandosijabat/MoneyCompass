@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowLeftRight,
+  Bookmark,
+  BookmarkPlus,
   Camera,
   ChevronRight,
   Copy,
@@ -40,16 +42,20 @@ import {
   CategoryDetail,
   createCategory,
   createSubcategoryApi,
+  createTransactionTemplate,
   createWallet,
+  deleteTransactionTemplate,
   fetchCategories,
   fetchCategoryDetails,
   fetchTransactionAttachment,
+  fetchTransactionTemplates,
   fetchWallets,
   formatIDR,
   postTransactionIdempotent,
   Preferences,
   TransactionAttachment,
   TransactionRow,
+  TransactionTemplate,
   updateCategoryStyle,
   WalletBalance,
 } from "../lib/api";
@@ -207,6 +213,57 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [templates, setTemplates] = useState<TransactionTemplate[]>([]);
+  const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
+  const [templateSaveBusy, setTemplateSaveBusy] = useState(false);
+
+  const loadTemplates = () => {
+    fetchTransactionTemplates()
+      .then((items) => setTemplates(items))
+      .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadTemplates();
+  }, []);
+
+  const handleSaveAsTemplate = async (source: {
+    name: string;
+    type: "Expense" | "Income" | "Transfer";
+    category: string;
+    subcategory: string;
+    amount: number;
+    memo: string;
+    wallet_raw: string;
+  }) => {
+    setTemplateSaveBusy(true);
+    try {
+      const next = await createTransactionTemplate(source);
+      setTemplates(next);
+      notifyFeedback("success", `Template "${source.name}" tersimpan.`);
+    } catch (e) {
+      notifyFeedback("error", e instanceof Error ? e.message : "Gagal menyimpan template.");
+    } finally {
+      setTemplateSaveBusy(false);
+    }
+  };
+
+  const applyTemplate = (tpl: TransactionTemplate) => {
+    setType(tpl.type);
+    setAmount(tpl.amount > 0 ? String(tpl.amount) : "");
+    setCategory(tpl.category || "Others");
+    setSubcategory(tpl.subcategory || "");
+    setMemo(tpl.memo || "");
+    if (tpl.type === "Transfer" && tpl.wallet_raw.includes("->")) {
+      const [fromW, toW] = tpl.wallet_raw.split("->").map((s) => s.trim());
+      if (fromW) setSrcWallet(fromW);
+      if (toW) setDstWallet(toW);
+    } else if (tpl.wallet_raw) {
+      setSrcWallet(tpl.wallet_raw);
+    }
+    setTemplatePickerOpen(false);
+    notifyFeedback("success", `Template "${tpl.name}" diterapkan.`);
+  };
 
   // Receipt attachment state (documentation on Memo)
   const attCamRef = useRef<HTMLInputElement | null>(null);
@@ -774,7 +831,26 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           )}
         </div>
 
-        <div className="grid grid-cols-3 gap-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+          <button
+            type="button"
+            disabled={templateSaveBusy}
+            onClick={() =>
+              handleSaveAsTemplate({
+                name: tx.memo?.trim() || tx.category || "Template",
+                type: tx.type,
+                category: tx.category,
+                subcategory: tx.subcategory || "",
+                amount: Math.abs(tx.amount),
+                memo: tx.memo || "",
+                wallet_raw: tx.wallet_raw,
+              })
+            }
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+          >
+            <BookmarkPlus className="h-4 w-4" />
+            Simpan Template
+          </button>
           <button
             type="button"
             onClick={() => onChangeMode("duplicate")}
@@ -1104,19 +1180,103 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
     );
   }
 
+  /* ------------------------ Full-Page Template Picker ------------------------ */
+  if (templatePickerOpen) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <div className="flex items-center justify-between">
+          <button
+            type="button"
+            onClick={() => setTemplatePickerOpen(false)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
+          </button>
+          <span className="text-sm font-bold text-slate-900">Pilih Template Transaksi</span>
+        </div>
+
+        {templates.length === 0 ? (
+          <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
+            Belum ada template tersimpan. Buat transaksi atau buka detail transaksi lalu tekan{" "}
+            <strong>Simpan Template</strong>.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-sm">
+            {templates.map((tpl) => (
+              <div
+                key={tpl.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => applyTemplate(tpl)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    applyTemplate(tpl);
+                  }
+                }}
+                className="flex cursor-pointer items-center justify-between gap-3 px-4 py-3 hover:bg-slate-50"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-sm font-bold text-slate-900">{tpl.name}</div>
+                  <div className="truncate text-xs text-slate-500">
+                    {tpl.type} · {tpl.category || "-"} · {tpl.wallet_raw || "-"}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span className="text-xs font-extrabold text-slate-800">
+                    {tpl.amount > 0 ? formatIDR(tpl.amount) : "-"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={async (e) => {
+                      e.stopPropagation();
+                      const next = await deleteTransactionTemplate(tpl.id).catch(() => templates);
+                      setTemplates(next);
+                      notifyFeedback("success", `Template "${tpl.name}" dihapus.`);
+                    }}
+                    title="Hapus template"
+                    className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  }
+
   /* ------------------------ Create / Edit / Duplicate form ------------------------ */
   const isEdit = mode === "edit";
   const isCreate = mode === "create";
   return (
     <div className="mx-auto max-w-xl space-y-4">
-      <button
-        type="button"
-        onClick={() => (isEdit ? onChangeMode("detail") : onClose(false))}
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-      >
-        <ArrowLeft className="h-4 w-4" />
-        Kembali
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => (isEdit ? onChangeMode("detail") : onClose(false))}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali
+        </button>
+        {isCreate && (
+          <button
+            type="button"
+            onClick={() => {
+              loadTemplates();
+              setTemplatePickerOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800 hover:bg-amber-100"
+          >
+            <Bookmark className="h-3.5 w-3.5" />
+            Pilih Template{templates.length > 0 ? ` (${templates.length})` : ""}
+          </button>
+        )}
+      </div>
 
       <form
         onSubmit={handleSave}
@@ -1382,7 +1542,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           )}
         </div>
 
-        <div className="flex gap-2 pt-1">
+        <div className="flex flex-wrap gap-2 pt-1">
           <button
             type="button"
             disabled={busy}
@@ -1390,6 +1550,27 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
             className="rounded-lg border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             Batal
+          </button>
+          <button
+            type="button"
+            disabled={templateSaveBusy}
+            onClick={() => {
+              const walletRaw =
+                type === "Transfer" ? `${srcWallet} -> ${dstWallet}` : srcWallet;
+              handleSaveAsTemplate({
+                name: memo.trim() || category || "Template",
+                type,
+                category: type === "Transfer" ? "Transfer" : category,
+                subcategory: type === "Transfer" ? "" : subcategory,
+                amount: parseFloat(amount) || 0,
+                memo,
+                wallet_raw: walletRaw,
+              });
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60"
+          >
+            <BookmarkPlus className="h-4 w-4" />
+            Template
           </button>
           <button
             type="submit"

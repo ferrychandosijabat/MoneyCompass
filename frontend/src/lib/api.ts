@@ -521,6 +521,42 @@ export async function contributeGoalApi(
   return res.item;
 }
 
+export interface TransactionTemplate {
+  id: string;
+  name: string;
+  type: "Expense" | "Income" | "Transfer";
+  category: string;
+  subcategory: string;
+  amount: number;
+  memo: string;
+  wallet_raw: string;
+}
+
+export async function fetchTransactionTemplates(): Promise<TransactionTemplate[]> {
+  const res = await apiFetch<{ items: TransactionTemplate[] }>("/api/transaction-templates");
+  return res.items || [];
+}
+
+export async function createTransactionTemplate(
+  payload: Omit<TransactionTemplate, "id">
+): Promise<TransactionTemplate[]> {
+  const res = await apiFetch<{ items: TransactionTemplate[] }>("/api/transaction-templates", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+  return res.items || [];
+}
+
+export async function deleteTransactionTemplate(
+  templateId: string
+): Promise<TransactionTemplate[]> {
+  const res = await apiFetch<{ items: TransactionTemplate[] }>(
+    `/api/transaction-templates/${encodeURIComponent(templateId)}`,
+    { method: "DELETE" }
+  );
+  return res.items || [];
+}
+
 export async function bulkMutateTransactionsApi(payload: {
   tx_ids: number[];
   action: "delete" | "set_category" | "set_wallet";

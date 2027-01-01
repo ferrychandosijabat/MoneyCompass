@@ -25,11 +25,13 @@ from app.database import (
     add_category_rule,
     bulk_mutate_transactions,
     create_subcategory,
+    create_transaction_template,
     delete_category,
     delete_category_rule,
     delete_subcategory,
     delete_transaction,
     delete_transaction_attachment,
+    delete_transaction_template,
     delete_wallet,
     fetch_categories_with_stats,
     fetch_category_rules,
@@ -40,6 +42,7 @@ from app.database import (
     fetch_transactions,
     get_transaction_attachment,
     insert_transactions,
+    list_transaction_templates,
     parse_wallet_field,
     reorder_categories,
     reorder_wallets,
@@ -510,6 +513,46 @@ def create_transaction(
         "fee_recorded": fee_recorded and inserted > 0,
         "idempotent_replay": bool(clean_idem and inserted == 0 and skipped >= 1),
     }
+
+
+class TransactionTemplateCreate(BaseModel):
+    name: str
+    type: str = "Expense"
+    category: str = ""
+    subcategory: str = ""
+    amount: float = 0.0
+    memo: str = ""
+    wallet_raw: str = ""
+
+
+@router.get("/transaction-templates")
+def get_transaction_templates_endpoint() -> dict[str, Any]:
+    items = list_transaction_templates()
+    return {"items": items, "count": len(items)}
+
+
+@router.post("/transaction-templates")
+def create_transaction_template_endpoint(payload: TransactionTemplateCreate) -> dict[str, Any]:
+    try:
+        item = create_transaction_template(
+            name=payload.name,
+            tx_type=payload.type,
+            category=payload.category,
+            subcategory=payload.subcategory,
+            amount=payload.amount,
+            memo=payload.memo,
+            wallet_raw=payload.wallet_raw,
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"item": item, "items": list_transaction_templates()}
+
+
+@router.delete("/transaction-templates/{template_id}")
+def delete_transaction_template_endpoint(template_id: str) -> dict[str, Any]:
+    if not delete_transaction_template(template_id):
+        raise HTTPException(status_code=404, detail="Template not found.")
+    return {"deleted": True, "items": list_transaction_templates()}
 
 
 class BulkTransactionRequest(BaseModel):

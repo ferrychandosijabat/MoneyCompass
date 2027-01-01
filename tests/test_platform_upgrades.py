@@ -375,3 +375,44 @@ def test_astro_receipt_uses_total_wallet_and_belanja_bulanan() -> None:
     assert row["amount"] == -100000.0
     assert row["wallet_raw"] == "BCA"
     assert row["category"] == "Belanja Bulanan"
+
+
+def test_transaction_templates_crud_and_isolation(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "templates.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as admin:
+        assert admin.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        r_add = admin.post(
+            "/api/transaction-templates",
+            json={
+                "name": "Kopi Pagi",
+                "type": "Expense",
+                "category": "Makan",
+                "subcategory": "Jajan",
+                "amount": 25000,
+                "memo": "Kopi Kenangan",
+                "wallet_raw": "SeaBank",
+            },
+        )
+        assert r_add.status_code == 200
+        tpl_id = r_add.json()["item"]["id"]
+        assert len(admin.get("/api/transaction-templates").json()["items"]) == 1
+
+        # Templates must not leak into /api/settings/preferences
+        assert "tx_templates" not in admin.get("/api/settings/preferences").json()
+
+    with TestClient(app) as user2:
+        assert (
+            user2.post(
+                "/api/auth/register",
+                json={"username": "tpl_u2", "display_name": "Tpl User 2", "mode": "pin", "secret": "654321"},
+            ).status_code
+            == 200
+        )
+        assert user2.get("/api/transaction-templates").json()["items"] == []
+        assert user2.delete(f"/api/transaction-templates/{tpl_id}").status_code == 404

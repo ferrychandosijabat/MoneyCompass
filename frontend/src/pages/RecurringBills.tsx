@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Bell, CheckCircle2, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, CheckCircle2, ChevronRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { OptionSelect } from "../components/OptionSelect";
@@ -41,6 +41,7 @@ export const RecurringBills: React.FC = () => {
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
   const [walletList, setWalletList] = useState<WalletBalance[]>([]);
   const [pickerView, setPickerView] = useState<null | "category" | "wallet">(null);
+  const [showAddPage, setShowAddPage] = useState(false);
   const {
     draft: billDraft,
     setField: setBillField,
@@ -104,6 +105,17 @@ export const RecurringBills: React.FC = () => {
     loadBills();
   }, []);
 
+  useEffect(() => {
+    if (!showAddPage) return;
+    const onBack = (e: Event) => {
+      if (pickerView) return;
+      e.preventDefault();
+      setShowAddPage(false);
+    };
+    window.addEventListener("mc-back", onBack);
+    return () => window.removeEventListener("mc-back", onBack);
+  }, [showAddPage, pickerView]);
+
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -131,6 +143,7 @@ export const RecurringBills: React.FC = () => {
       clearBillDraft({
         nextDue: new Date().toISOString().slice(0, 10),
       });
+      setShowAddPage(false);
       await loadBills();
     } catch (err) {
       const eMsg = err instanceof Error ? err.message : "Gagal menambah tagihan.";
@@ -220,24 +233,189 @@ export const RecurringBills: React.FC = () => {
     );
   }
 
+  if (showAddPage) {
+    return (
+      <div className="mx-auto max-w-xl space-y-4">
+        <button
+          type="button"
+          onClick={() => setShowAddPage(false)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali
+        </button>
+
+        {error && (
+          <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
+            {error}
+          </div>
+        )}
+
+        <form
+          onSubmit={handleCreate}
+          className="space-y-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
+        >
+          <h2 className="text-base font-bold text-slate-900">Tambah Tagihan Rutin</h2>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Nama Tagihan</label>
+            <input
+              value={title}
+              onChange={(e) => setBillField("title", e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              required
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori</label>
+            <button
+              type="button"
+              onClick={() => setPickerView("category")}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{
+                    backgroundColor:
+                      catDetails.find((c) => c.name === category)?.color || "#0F766E",
+                  }}
+                >
+                  <CategoryIcon
+                    icon={catDetails.find((c) => c.name === category)?.icon || "tag"}
+                    className="h-3 w-3"
+                  />
+                </span>
+                <span className="truncate">
+                  {category === "__UNLISTED__" ? "Others" : category}
+                </span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs font-semibold text-slate-700">Dompet Default</label>
+            <button
+              type="button"
+              onClick={() => setPickerView("wallet")}
+              className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
+            >
+              <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
+                <span
+                  className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
+                  style={{
+                    backgroundColor:
+                      walletList.find((w) => w.name === wallet)?.color || "#0F766E",
+                  }}
+                >
+                  <WalletIcon
+                    icon={walletList.find((w) => w.name === wallet)?.icon || "wallet"}
+                    className="h-3 w-3"
+                  />
+                </span>
+                <span className="truncate">{wallet}</span>
+              </span>
+              <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Estimasi (IDR)</label>
+              <input
+                type="number"
+                min="1"
+                step="any"
+                value={amount}
+                onChange={(e) => setBillField("amount", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Frekuensi</label>
+              <OptionSelect
+                value={frequency}
+                onChange={(val) =>
+                  setBillField("frequency", val as "MONTHLY" | "WEEKLY" | "YEARLY")
+                }
+                options={[
+                  { value: "MONTHLY", label: "Bulanan (Monthly)" },
+                  { value: "WEEKLY", label: "Mingguan (Weekly)" },
+                  { value: "YEARLY", label: "Tahunan (Yearly)" },
+                ]}
+                title="Pilih Frekuensi Tagihan"
+                ariaLabel="Frekuensi Tagihan"
+                className="w-full py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Rutin (1-31)</label>
+              <input
+                type="number"
+                min="1"
+                max="31"
+                value={dueDay}
+                onChange={(e) => setBillField("dueDay", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">Jatuh Tempo Berikutnya</label>
+              <input
+                type="date"
+                value={nextDue}
+                onChange={(e) => setBillField("nextDue", e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+                required
+              />
+            </div>
+          </div>
+          <div className="flex items-center gap-2 pt-2">
+            <button
+              type="submit"
+              className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-teal-800"
+            >
+              <Plus className="h-4 w-4" />
+              Simpan Tagihan
+            </button>
+            {billIsDirty && (
+              <button
+                type="button"
+                title="Reset draf tagihan"
+                onClick={() => confirmDiscardBill()}
+                className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-3 py-2.5 text-slate-700 hover:bg-slate-100"
+              >
+                <RotateCcw className="h-4 w-4" />
+              </button>
+            )}
+          </div>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div>
-          <h2 className="text-lg font-bold text-slate-900">
-            Recurring Bills & Tagihan Terjadwal
-          </h2>
-          <p className="text-xs text-slate-600">
-            Kelola tagihan rutin seperti Kos, IndiHome, YouTube Premium, Listrik, atau Uang Bulanan dengan 1-tap bayar.
-          </p>
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+        <h2 className="text-lg font-bold text-slate-900">Recurring Bills</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={triggerLocalNotification}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
+          >
+            <Bell className="h-4 w-4 text-teal-700" />
+            Tes Pengingat
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowAddPage(true)}
+            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+          >
+            <Plus className="h-4 w-4" />
+            Tambah Tagihan
+          </button>
         </div>
-        <button
-          onClick={triggerLocalNotification}
-          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50"
-        >
-          <Bell className="h-4 w-4 text-teal-700" />
-          Tes Pengingat Lokal
-        </button>
       </div>
 
       {error && (
@@ -250,144 +428,6 @@ export const RecurringBills: React.FC = () => {
           {msg}
         </div>
       )}
-
-      {/* Add Bill Form */}
-      <form
-        onSubmit={handleCreate}
-        className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm sm:grid-cols-4"
-      >
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Nama Tagihan</label>
-          <input
-            value={title}
-            onChange={(e) => setBillField("title", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Kategori</label>
-          <button
-            type="button"
-            onClick={() => setPickerView("category")}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
-          >
-            <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
-                style={{
-                  backgroundColor:
-                    catDetails.find((c) => c.name === category)?.color || "#0F766E",
-                }}
-              >
-                <CategoryIcon
-                  icon={catDetails.find((c) => c.name === category)?.icon || "tag"}
-                  className="h-3 w-3"
-                />
-              </span>
-              <span className="truncate">
-                {category === "__UNLISTED__" ? "Others" : category}
-              </span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-          </button>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Dompet Default</label>
-          <button
-            type="button"
-            onClick={() => setPickerView("wallet")}
-            className="flex w-full items-center justify-between gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-left text-sm hover:bg-slate-50"
-          >
-            <span className="flex min-w-0 items-center gap-2 truncate font-medium text-slate-900">
-              <span
-                className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-white"
-                style={{
-                  backgroundColor:
-                    walletList.find((w) => w.name === wallet)?.color || "#0F766E",
-                }}
-              >
-                <WalletIcon
-                  icon={walletList.find((w) => w.name === wallet)?.icon || "wallet"}
-                  className="h-3 w-3"
-                />
-              </span>
-              <span className="truncate">{wallet}</span>
-            </span>
-            <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
-          </button>
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Estimasi (IDR)</label>
-          <input
-            type="number"
-            min="1"
-            step="any"
-            value={amount}
-            onChange={(e) => setBillField("amount", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Frekuensi</label>
-          <OptionSelect
-            value={frequency}
-            onChange={(val) =>
-              setBillField("frequency", val as "MONTHLY" | "WEEKLY" | "YEARLY")
-            }
-            options={[
-              { value: "MONTHLY", label: "Bulanan (Monthly)" },
-              { value: "WEEKLY", label: "Mingguan (Weekly)" },
-              { value: "YEARLY", label: "Tahunan (Yearly)" },
-            ]}
-            title="Pilih Frekuensi Tagihan"
-            ariaLabel="Frekuensi Tagihan"
-            className="w-full py-2 text-sm"
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Tanggal Rutin (1-31)</label>
-          <input
-            type="number"
-            min="1"
-            max="31"
-            value={dueDay}
-            onChange={(e) => setBillField("dueDay", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-        </div>
-        <div>
-          <label className="mb-1 block text-xs font-semibold text-slate-700">Jatuh Tempo Berikutnya</label>
-          <input
-            type="date"
-            value={nextDue}
-            onChange={(e) => setBillField("nextDue", e.target.value)}
-            className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-            required
-          />
-        </div>
-        <div className="flex items-end gap-2">
-          <button
-            type="submit"
-            className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800"
-          >
-            <Plus className="h-4 w-4" />
-            Tambah Tagihan
-          </button>
-          {billIsDirty && (
-            <button
-              type="button"
-              title="Reset draf tagihan"
-              onClick={() => confirmDiscardBill()}
-              className="inline-flex items-center justify-center rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-2 text-slate-700 hover:bg-slate-100"
-            >
-              <RotateCcw className="h-4 w-4" />
-            </button>
-          )}
-        </div>
-      </form>
 
       {/* Bills List */}
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
