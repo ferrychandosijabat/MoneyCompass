@@ -22,7 +22,10 @@ import {
 } from "../lib/api";
 import { BottomSheet } from "./BottomSheet";
 import { CategoryPickerPage } from "./CategoryPickerPage";
+import { CurrencyInput } from "./CurrencyInput";
 import { ImageLightbox } from "./ImageLightbox";
+import { MemoSuggestionChips } from "./MemoSuggestionChips";
+import { TransferFeeField } from "./TransferFeeField";
 import { CategoryIcon } from "./CategoryVisuals";
 import { WalletPickerPage } from "./WalletPickerPage";
 import { WalletIcon } from "./WalletVisuals";
@@ -267,8 +270,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
   const [subcategory, setSubcategory] = useState("");
   const [srcWallet, setSrcWallet] = useState(() => getLastWallet("BCA"));
   const [dstWallet, setDstWallet] = useState(() => getLastTransferTarget("SeaBank"));
-  const [feeEnabled, setFeeEnabled] = useState(false);
   const [feeAmount, setFeeAmount] = useState("");
+  const [memoFocused, setMemoFocused] = useState(false);
   const [zeroMode, setZeroMode] = useState<"none" | "000">("none");
   const [busy, setBusy] = useState(false);
   const [ocrBusy, setOcrBusy] = useState(false);
@@ -291,8 +294,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setMemo("");
     setCategory("");
     setSubcategory("");
-    setFeeEnabled(false);
     setFeeAmount("");
+    setMemoFocused(false);
     setOcrBusy(false);
     setOcrNotice(null);
     setOcrDupWarning(null);
@@ -485,7 +488,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
     setBusy(true);
     try {
       const walletRaw = txType === "Transfer" ? `${srcWallet} -> ${dstWallet}` : srcWallet;
-      const feeVal = txType === "Transfer" && feeEnabled ? Math.max(0, parseFloat(feeAmount) || 0) : 0;
+      const feeVal = txType === "Transfer" ? Math.max(0, parseFloat(feeAmount) || 0) : 0;
       const res = await postTransactionIdempotent(
         {
           timestamp: ocrDateDisplay || defaultDate || formatNowDisplay(),
@@ -497,7 +500,6 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           memo: memo.trim(),
           wallet_raw: walletRaw,
           fee_amount: feeVal,
-          fee_category: "Admin Bank BCA",
           ...(receiptAttachment
             ? {
                 receipt_data_url: receiptAttachment.dataUrl,
@@ -695,12 +697,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             ))}
           </div>
           <div className="flex gap-1.5">
-            <input
-              type="number"
-              min="1"
-              step="any"
+            <CurrencyInput
               value={amount}
-              onChange={(e) => setAmount(e.target.value)}
+              onValueChange={setAmount}
               placeholder="Nominal (IDR)"
               className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
               required
@@ -806,30 +805,9 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
           )}
         </div>
 
-        {/* Transfer Fee toggle & input */}
+        {/* Transfer Fee */}
         {txType === "Transfer" && (
-          <div className="space-y-1.5 rounded-lg border border-slate-200 bg-slate-50 p-2.5">
-            <label className="flex items-center justify-between text-xs font-semibold text-slate-700">
-              <span>Biaya Admin / Transfer Fee</span>
-              <input
-                type="checkbox"
-                checked={feeEnabled}
-                onChange={(e) => setFeeEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-slate-300 text-teal-700"
-              />
-            </label>
-            {feeEnabled && (
-              <input
-                type="number"
-                min="0"
-                step="any"
-                value={feeAmount}
-                onChange={(e) => setFeeAmount(e.target.value)}
-                placeholder="Nominal fee (misal: 2500)"
-                className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold"
-              />
-            )}
-          </div>
+          <TransferFeeField value={feeAmount} onChange={setFeeAmount} compact />
         )}
 
         <input
@@ -853,6 +831,8 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             value={memo}
             maxLength={200}
             onChange={(e) => setMemo(e.target.value)}
+            onFocus={() => setMemoFocused(true)}
+            onBlur={() => setTimeout(() => setMemoFocused(false), 120)}
             placeholder="Memo singkat (opsional)"
             className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
           />
@@ -870,6 +850,38 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
             )}
           </button>
         </div>
+
+        <MemoSuggestionChips
+          query={memo}
+          active={memoFocused}
+          txType={txType}
+          accountId={accountId}
+          onSelect={(s) => {
+            setMemo(s.memo);
+            if (txType !== "Transfer" && s.category) {
+              setCategory(s.category);
+              setSubcategory(s.subcategory || "");
+            }
+            if (s.source_wallet) {
+              const matchSrc = wallets.find(
+                (w) => w.toLowerCase() === s.source_wallet.toLowerCase()
+              );
+              if (matchSrc) {
+                setSrcWallet(matchSrc);
+                setLastWallet(matchSrc);
+              }
+            }
+            if (txType === "Transfer" && s.target_wallet) {
+              const matchDst = wallets.find(
+                (w) => w.toLowerCase() === s.target_wallet.toLowerCase()
+              );
+              if (matchDst) {
+                setDstWallet(matchDst);
+                setLastTransferTarget(matchDst);
+              }
+            }
+          }}
+        />
 
         {receiptAttachment && (
           <div className="flex items-center gap-2.5 rounded-lg border border-slate-200 bg-slate-50 p-2">

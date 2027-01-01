@@ -39,6 +39,7 @@ from app.database import (
     fetch_category_styles,
     fetch_custom_categories,
     fetch_known_categories,
+    fetch_memo_suggestions,
     fetch_subcategories,
     fetch_transactions,
     get_transaction_attachment,
@@ -494,7 +495,16 @@ def create_transaction(
             _, src_w, dst_w = parse_wallet_field(tx_type, payload.wallet_raw)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
-        fee_cat = resolve_known_category(payload.fee_category or "Admin Bank BCA", tx_type="Expense")
+        if payload.fee_category and payload.fee_category.strip():
+            fee_cat = resolve_known_category(payload.fee_category, tx_type="Expense")
+        else:
+            known_cats = fetch_known_categories(include_transfer=False)
+            cat_lookup = {c.lower(): c for c in known_cats}
+            fee_cat = "Others"
+            for cand in (f"Admin Bank {src_w}", "Biaya Admin", "Admin Bank", "Admin Bank BCA"):
+                if cand.lower() in cat_lookup:
+                    fee_cat = cat_lookup[cand.lower()]
+                    break
         fee_memo = f"Transfer Fee ({src_w} -> {dst_w})"
         if payload.memo.strip():
             fee_memo = f"{fee_memo}: {payload.memo.strip()}"
@@ -576,6 +586,19 @@ class BulkTransactionRequest(BaseModel):
     category: str | None = None
     subcategory: str | None = None
     wallet_raw: str | None = None
+
+
+@router.get("/transactions/memo-suggestions")
+def get_memo_suggestions_endpoint(
+    q: str = Query(default=""),
+    tx_type: str | None = Query(default=None),
+    account_id: int | None = Query(default=None),
+    limit: int = Query(default=4, ge=1, le=10),
+) -> dict[str, Any]:
+    items = fetch_memo_suggestions(
+        query=q, tx_type=tx_type, account_id=account_id, limit=limit
+    )
+    return {"items": items, "count": len(items)}
 
 
 @router.post("/transactions/bulk")

@@ -26,7 +26,10 @@ import {
 } from "../lib/receiptOcr";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { ImageLightbox } from "../components/ImageLightbox";
+import { MemoSuggestionChips } from "../components/MemoSuggestionChips";
+import { TransferFeeField } from "../components/TransferFeeField";
 import {
   CATEGORY_ICON_TEMPLATES,
   CategoryIcon,
@@ -209,6 +212,8 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   const [category, setCategory] = useState(tx ? tx.category : "Others");
   const [subcategory, setSubcategory] = useState(tx?.subcategory || "");
   const [memo, setMemo] = useState(tx?.memo || "");
+  const [feeAmount, setFeeAmount] = useState("");
+  const [memoFocused, setMemoFocused] = useState(false);
 
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
@@ -670,7 +675,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
       } else {
         const createBody: Record<string, unknown> = {
           ...payload,
-          fee_amount: 0,
+          fee_amount: type === "Transfer" ? Math.max(0, parseFloat(feeAmount) || 0) : 0,
         };
         if (draftAttachment) {
           createBody.receipt_data_url = draftAttachment.dataUrl;
@@ -942,11 +947,10 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Saldo Awal (IDR)
             </label>
-            <input
-              type="number"
-              step="any"
+            <CurrencyInput
+              allowNegative
               value={newWInitBal}
-              onChange={(e) => setNewWInitBal(e.target.value)}
+              onValueChange={setNewWInitBal}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
             />
           </div>
@@ -1357,12 +1361,10 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           <label className="mb-1 block text-xs font-semibold text-slate-700">
             Nominal (IDR)
           </label>
-          <input
-            type="number"
-            min="1"
-            step="any"
+          <CurrencyInput
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onValueChange={setAmount}
+            placeholder="0"
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
             required
           />
@@ -1425,6 +1427,10 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           )}
         </div>
 
+        {type === "Transfer" && mode !== "edit" && (
+          <TransferFeeField value={feeAmount} onChange={setFeeAmount} />
+        )}
+
         {type !== "Transfer" && (
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -1460,7 +1466,34 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
             value={memo}
             maxLength={200}
             onChange={(e) => setMemo(e.target.value)}
+            onFocus={() => setMemoFocused(true)}
+            onBlur={() => setTimeout(() => setMemoFocused(false), 120)}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+          />
+          <MemoSuggestionChips
+            query={memo}
+            active={memoFocused}
+            txType={type}
+            accountId={accountId}
+            onSelect={(s) => {
+              setMemo(s.memo);
+              if (type !== "Transfer" && s.category) {
+                setCategory(s.category);
+                setSubcategory(s.subcategory || "");
+              }
+              if (s.source_wallet) {
+                const matchSrc = activeWallets.find(
+                  (w) => w.name.toLowerCase() === s.source_wallet.toLowerCase()
+                );
+                if (matchSrc) setSrcWallet(matchSrc.name);
+              }
+              if (type === "Transfer" && s.target_wallet) {
+                const matchDst = activeWallets.find(
+                  (w) => w.name.toLowerCase() === s.target_wallet.toLowerCase()
+                );
+                if (matchDst) setDstWallet(matchDst.name);
+              }
+            }}
           />
         </div>
 

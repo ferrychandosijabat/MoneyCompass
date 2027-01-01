@@ -3,6 +3,7 @@ import { ArrowLeft, Bell, CheckCircle2, ChevronRight, Pencil, Plus, RotateCcw, T
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { OptionSelect } from "../components/OptionSelect";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -361,12 +362,9 @@ export const RecurringBills: React.FC = () => {
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Estimasi (IDR)</label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <CurrencyInput
                 value={amount}
-                onChange={(e) => setBillField("amount", e.target.value)}
+                onValueChange={(raw) => setBillField("amount", raw)}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 required
               />

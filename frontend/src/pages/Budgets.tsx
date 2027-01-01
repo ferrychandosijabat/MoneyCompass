@@ -4,6 +4,7 @@ import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import {
   apiFetch,
   BudgetItem,
@@ -372,12 +373,9 @@ export const Budgets: React.FC = () => {
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Batas Anggaran (IDR)
             </label>
-            <input
-              type="number"
-              min="1"
-              step="any"
+            <CurrencyInput
               value={limitAmount}
-              onChange={(e) => setBudgetField("limitAmount", e.target.value)}
+              onValueChange={(raw) => setBudgetField("limitAmount", raw)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               required
             />

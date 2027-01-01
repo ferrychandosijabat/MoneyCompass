@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { CategoryIcon } from "../components/CategoryVisuals";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
 import {
   PeriodCustomModal,
@@ -593,19 +594,12 @@ export const CategoriesWallets: React.FC<{
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Saldo Awal (IDR)
                 </label>
-                <input
-                  type="number"
-                  step="any"
+                <CurrencyInput
+                  allowNegative
                   value={wInitBal}
                   placeholder="0"
-                  onFocus={(e) => {
-                    if (e.target.value === "0") {
-                      setWInitBal("");
-                    }
-                  }}
-                  onChange={(e) => {
-                    const cleaned = e.target.value.replace(/^0+(?=\d)/, "");
-                    setWInitBal(cleaned);
+                  onValueChange={(raw) => {
+                    setWInitBal(raw);
                     setEditorDirty(true);
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1030,11 +1024,10 @@ export const CategoriesWallets: React.FC<{
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Saldo Baru (IDR)
                 </label>
-                <input
-                  type="number"
-                  step="any"
+                <CurrencyInput
+                  allowNegative
                   value={adjustVal}
-                  onChange={(e) => setAdjustVal(e.target.value)}
+                  onValueChange={setAdjustVal}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm font-bold"
                   required
                 />
@@ -1285,19 +1278,12 @@ export const CategoriesWallets: React.FC<{
                 <label className="mb-1 block text-xs font-semibold text-slate-700">
                   Saldo Awal (IDR)
                 </label>
-                <input
-                  type="number"
-                  step="any"
+                <CurrencyInput
+                  allowNegative
                   value={wInitBal}
                   placeholder="0"
-                  onFocus={(e) => {
-                    if (e.target.value === "0") {
-                      setWInitBal("");
-                    }
-                  }}
-                  onChange={(e) => {
-                    const cleaned = e.target.value.replace(/^0+(?=\d)/, "");
-                    setWInitBal(cleaned);
+                  onValueChange={(raw) => {
+                    setWInitBal(raw);
                     setEditorDirty(true);
                   }}
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

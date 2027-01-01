@@ -576,3 +576,90 @@ def test_reset_financial_data_scopes_and_pin_guard(tmp_path: Path, monkeypatch) 
         u2_txs = user2_check.get("/api/transactions").json()["items"]
         assert len(u2_txs) == 1
         assert u2_txs[0]["memo"] == "User2 Tx"
+
+
+def test_monthly_overview_income_structure_and_memo_suggestions(tmp_path: Path, monkeypatch) -> None:
+    db_path = tmp_path / "overview_memo.db"
+    monkeypatch.setenv("LOKAFIN_DB_PATH", str(db_path))
+    monkeypatch.delenv("LOKAFIN_AUTH_TOKEN", raising=False)
+    monkeypatch.delenv("TURSO_DATABASE_URL", raising=False)
+    auth_mod.reset_rate_limiter()
+    init_db(db_path)
+
+    with TestClient(app) as admin:
+        assert admin.post("/api/auth/setup", json={"mode": "pin", "secret": "123456"}).status_code == 200
+        acc2 = admin.post("/api/accounts", json={"name": "Sampingan"}).json()["item"]
+        admin.post(
+            "/api/wallets",
+            json={"name": "Kas Sampingan", "initial_balance": 0.0, "account_id": acc2["id"]},
+        )
+        admin.post("/api/categories", json={"name": "Gaji", "type": "INCOME"})
+        admin.post("/api/categories", json={"name": "Bonus", "type": "INCOME"})
+        admin.post("/api/categories", json={"name": "Makan", "type": "EXPENSE"})
+
+        # Income categories + Transfer (Transfer must NOT appear in income_structure)
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-02 09:00:00", "type": "Income", "category": "Gaji", "amount": 6000000, "memo": "Gaji Des", "wallet_raw": "BCA"},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-04 10:00:00", "type": "Income", "category": "Bonus", "amount": 2000000, "memo": "Bonus Proyek", "wallet_raw": "BCA"},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-05 11:00:00", "type": "Transfer", "category": "Transfer", "amount": 500000, "memo": "Pindah Dana", "wallet_raw": "BCA -> Cash", "fee_amount": 2500},
+        )
+        # Repeated memo in account 1 and distinct memo in account 2
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-06 08:00:00", "type": "Expense", "category": "Makan", "subcategory": "Jajan", "amount": 24000, "memo": "Kopi Pagi", "wallet_raw": "BCA"},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-07 08:00:00", "type": "Expense", "category": "Makan", "subcategory": "Jajan", "amount": 26000, "memo": "Kopi Pagi", "wallet_raw": "Cash"},
+        )
+        admin.post(
+            "/api/transactions",
+            json={"timestamp": "2026-12-08 08:00:00", "type": "Expense", "category": "Belanja", "amount": 50000, "memo": "Kopi Rapat", "wallet_raw": "Kas Sampingan"},
+        )
+
+        ov = admin.get("/api/monthly-overview?month_key=2026-12&account_id=1").json()
+        inc_struct = ov.get("income_structure", [])
+        assert len(inc_struct) == 2
+        assert inc_struct[0]["category"] == "Gaji" and inc_struct[0]["amount"] == 6000000.0
+        assert inc_struct[0]["pct"] == 75.0
+        assert inc_struct[1]["category"] == "Bonus" and inc_struct[1]["amount"] == 2000000.0
+        assert inc_struct[1]["pct"] == 25.0
+        assert all(it["category"] != "Transfer" for it in inc_struct)
+
+        # Memo suggestions scoped to account 1 and deduplicated
+        s_acc1 = admin.get("/api/transactions/memo-suggestions?q=kop&tx_type=Expense&account_id=1").json()["items"]
+        assert len(s_acc1) == 1
+        assert s_acc1[0]["memo"] == "Kopi Pagi"
+        assert s_acc1[0]["category"] == "Makan"
+        assert s_acc1[0]["subcategory"] == "Jajan"
+        assert s_acc1[0]["source_wallet"] == "Cash"
+        assert s_acc1[0]["use_count"] == 2
+
+        # Memo suggestions scoped to account 2
+        s_acc2 = admin.get(
+            f"/api/transactions/memo-suggestions?q=kop&tx_type=Expense&account_id={acc2['id']}"
+        ).json()["items"]
+        assert len(s_acc2) == 1
+        assert s_acc2[0]["memo"] == "Kopi Rapat"
+
+        # Transfer fee without explicit fee_category was recorded
+        txs = admin.get("/api/transactions").json()["items"]
+        assert any(str(t["memo"]).startswith("Transfer Fee (BCA -> Cash)") for t in txs)
+
+    # Another user must not see admin's memo suggestions
+    with TestClient(app) as user2:
+        assert (
+            user2.post(
+                "/api/auth/register",
+                json={"username": "memo_u2", "display_name": "Memo U2", "mode": "pin", "secret": "654321"},
+            ).status_code
+            == 200
+        )
+        assert user2.get("/api/transactions/memo-suggestions?q=kop").json()["items"] == []

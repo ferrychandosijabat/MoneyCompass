@@ -390,6 +390,7 @@ def get_monthly_overview(
     period_income = Decimal("0")
     period_expense = Decimal("0")
     cat_totals: dict[str, Decimal] = {}
+    inc_cat_totals: dict[str, Decimal] = {}
     day_map: dict[str, dict[str, Any]] = {}
 
     cur_d = start_d
@@ -460,6 +461,8 @@ def get_monthly_overview(
             ds = ts[:10]
             if tx_type == "Income":
                 period_income += amt
+                inc_cat = str(tx.get("category") or "Others")
+                inc_cat_totals[inc_cat] = inc_cat_totals.get(inc_cat, Decimal("0")) + amt
                 if ds in day_map:
                     day_map[ds]["income"] += amt
                     day_map[ds]["tx_count"] += 1
@@ -520,6 +523,18 @@ def get_monthly_overview(
         for cat, amt in sorted(cat_totals.items(), key=lambda x: x[1], reverse=True)
     ]
 
+    total_inc_f = float(period_income) if period_income > Decimal("0") else 1.0
+    income_structure = [
+        {
+            "category": cat,
+            "amount": round_money(amt),
+            "pct": round(float(amt) / total_inc_f * 100.0, 1),
+            "color": cat_styles.get(cat, {}).get("color", "#059669"),
+            "icon": cat_styles.get(cat, {}).get("icon", "tag"),
+        }
+        for cat, amt in sorted(inc_cat_totals.items(), key=lambda x: x[1], reverse=True)
+    ]
+
     calendar_days = [
         {
             "date": d["date"],
@@ -554,6 +569,7 @@ def get_monthly_overview(
         "excluded_wallets": excluded_wallets,
         "excluded_balance_total": round_money(excluded_total),
         "expense_structure": expense_structure,
+        "income_structure": income_structure,
         "calendar_days": calendar_days,
     }
 

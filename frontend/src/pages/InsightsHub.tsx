@@ -27,6 +27,7 @@ import {
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import { notifyFeedback } from "../lib/feedback";
@@ -388,12 +389,9 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">Nominal (IDR)</label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <CurrencyInput
                 value={qAmount}
-                onChange={(e) => setQAmount(e.target.value)}
+                onValueChange={setQAmount}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 required
               />
@@ -508,12 +506,9 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block font-semibold text-slate-700">Total Bill (IDR)</label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <CurrencyInput
                 value={splitTotal}
-                onChange={(e) => setSplitTotal(e.target.value)}
+                onValueChange={setSplitTotal}
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 required
               />

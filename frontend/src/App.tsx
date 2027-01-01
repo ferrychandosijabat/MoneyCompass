@@ -998,6 +998,7 @@ function AppShell() {
             }}
             refreshToken={txRefreshToken}
             onOpenTransaction={(tx) => setTxView({ mode: "detail", tx })}
+            onTransactionsChanged={() => setTxRefreshToken((n) => n + 1)}
           />
         )}
         {tab === "statistic" && (
@@ -1009,6 +1010,8 @@ function AppShell() {
             pendingCount={pendingCount}
             onOpenPending={() => setTab("import")}
             onNavigate={setTab}
+            onOpenTransaction={(tx) => setTxView({ mode: "detail", tx })}
+            refreshToken={txRefreshToken}
           />
         )}
         {tab === "budgets" && <Budgets />}

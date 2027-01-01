@@ -1323,6 +1323,89 @@ def fetch_transactions(
     return out
 
 
+def fetch_memo_suggestions(
+    query: str = "",
+    tx_type: str | None = None,
+    account_id: int | None = None,
+    limit: int = 4,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Return deduplicated recent memo suggestions with last-used category & wallet."""
+    init_db(db_path)
+    uid = get_current_user_id()
+    q_clean = (query or "").strip()
+    q_low = q_clean.lower()
+
+    clauses: list[str] = [
+        "user_id = ?",
+        "memo IS NOT NULL",
+        "TRIM(memo) != ''",
+        "memo NOT LIKE 'Transfer Fee (%'",
+    ]
+    params: list[Any] = [uid]
+
+    if tx_type in VALID_TYPES:
+        clauses.append("type = ?")
+        params.append(tx_type)
+    if account_id is not None:
+        clauses.append(
+            "(source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?) "
+            "OR target_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?))"
+        )
+        params.extend([uid, int(account_id), uid, int(account_id)])
+    if q_clean:
+        clauses.append("LOWER(memo) LIKE ?")
+        params.append(f"%{q_low}%")
+
+    sql = f"""
+        SELECT memo, type, category, COALESCE(subcategory, '') AS subcategory,
+               wallet_raw, source_wallet, target_wallet, amount
+        FROM transactions
+        WHERE {' AND '.join(clauses)}
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 150
+    """
+    with get_connection(db_path) as conn:
+        rows = conn.execute(sql, params).fetchall()
+
+    dedup: dict[tuple[str, str], dict[str, Any]] = {}
+    order_keys: list[tuple[str, str]] = []
+    for r in rows:
+        memo_str = str(r["memo"] or "").strip()
+        if not memo_str:
+            continue
+        t_str = str(r["type"] or "Expense")
+        key = (memo_str.lower(), t_str)
+        if key not in dedup:
+            order_keys.append(key)
+            dedup[key] = {
+                "memo": memo_str,
+                "type": t_str,
+                "category": str(r["category"] or ""),
+                "subcategory": str(r["subcategory"] or ""),
+                "wallet_raw": str(r["wallet_raw"] or ""),
+                "source_wallet": str(r["source_wallet"] or ""),
+                "target_wallet": str(r["target_wallet"] or ""),
+                "last_amount": abs(float(r["amount"] or 0.0)),
+                "use_count": 1,
+            }
+        else:
+            dedup[key]["use_count"] += 1
+
+    items = [dedup[k] for k in order_keys]
+    if q_low:
+        items.sort(
+            key=lambda it: (
+                0 if it["memo"].lower().startswith(q_low) else 1,
+                -int(it["use_count"]),
+            )
+        )
+    else:
+        items.sort(key=lambda it: -int(it["use_count"]))
+    cap = max(1, min(10, int(limit)))
+    return items[:cap]
+
+
 def update_transaction(
     tx_id: int,
     fields: dict[str, Any],

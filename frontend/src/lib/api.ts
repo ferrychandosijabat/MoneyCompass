@@ -124,6 +124,13 @@ export interface MonthlyOverview {
     color: string;
     icon: string;
   }[];
+  income_structure?: {
+    category: string;
+    amount: number;
+    pct: number;
+    color: string;
+    icon: string;
+  }[];
   calendar_days: CalendarDaySummary[];
 }
 
@@ -614,6 +621,35 @@ export async function deleteTransactionTemplate(
   const res = await apiFetch<{ items: TransactionTemplate[] }>(
     `/api/transaction-templates/${encodeURIComponent(templateId)}`,
     { method: "DELETE" }
+  );
+  return res.items || [];
+}
+
+export interface MemoSuggestion {
+  memo: string;
+  type: "Expense" | "Income" | "Transfer";
+  category: string;
+  subcategory: string;
+  wallet_raw: string;
+  source_wallet: string;
+  target_wallet: string;
+  last_amount: number;
+  use_count: number;
+}
+
+export async function fetchMemoSuggestions(
+  q: string,
+  txType?: string,
+  accountId?: number | null,
+  limit = 3
+): Promise<MemoSuggestion[]> {
+  const params = new URLSearchParams({ q, limit: String(limit) });
+  if (txType) params.set("tx_type", txType);
+  if (accountId !== undefined && accountId !== null) {
+    params.set("account_id", String(accountId));
+  }
+  const res = await apiFetch<{ items: MemoSuggestion[] }>(
+    `/api/transactions/memo-suggestions?${params.toString()}`
   );
   return res.items || [];
 }

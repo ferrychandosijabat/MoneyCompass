@@ -11,17 +11,22 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { Loader2, Sparkles } from "lucide-react";
+import { ArrowLeft, ChevronRight, Loader2, Sparkles } from "lucide-react";
+import { DailyTransactionList } from "../components/DailyTransactionList";
 import { MonthHeaderBar } from "../components/MonthHeaderBar";
 import {
   apiFetch,
   BudgetStatusResponse,
+  CategoryStyle,
+  fetchCategoryDetails,
   fetchMonthlyOverview,
   fetchMonthlyTrend,
+  fetchWallets,
   formatIDR,
   MonthlyOverview,
   MonthlyTrendPoint,
   Preferences,
+  TransactionRow,
 } from "../lib/api";
 
 interface StatisticViewProps {
@@ -32,6 +37,8 @@ interface StatisticViewProps {
   pendingCount: number;
   onOpenPending: () => void;
   onNavigate: (tab: string) => void;
+  onOpenTransaction?: (tx: TransactionRow) => void;
+  refreshToken?: number;
 }
 
 export const StatisticView: React.FC<StatisticViewProps> = ({
@@ -42,30 +49,204 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
   pendingCount,
   onOpenPending,
   onNavigate,
+  onOpenTransaction,
+  refreshToken = 0,
 }) => {
   const [overview, setOverview] = useState<MonthlyOverview | null>(null);
   const [budget, setBudget] = useState<BudgetStatusResponse | null>(null);
   const [trend, setTrend] = useState<MonthlyTrendPoint[]>([]);
   const [loading, setLoading] = useState(false);
+  const [structureMode, setStructureMode] = useState<"Expense" | "Income">("Expense");
+  const [drillCat, setDrillCat] = useState<{
+    category: string;
+    color: string;
+    icon: string;
+    mode: "Expense" | "Income";
+    total: number;
+  } | null>(null);
+  const [drillTxs, setDrillTxs] = useState<TransactionRow[]>([]);
+  const [drillLoading, setDrillLoading] = useState(false);
+  const [catStyles, setCatStyles] = useState<Record<string, CategoryStyle>>({});
+  const [walletStyles, setWalletStyles] = useState<Record<string, CategoryStyle>>({});
+
+  const dateLocale = preferences.language === "en" ? "en-US" : "id-ID";
+
+  const loadAll = async () => {
+    setLoading(true);
+    try {
+      const [ov, b, tr, cds, ws] = await Promise.all([
+        fetchMonthlyOverview(monthKey, accountId),
+        apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(monthKey)}`),
+        fetchMonthlyTrend(monthKey, 6, accountId).catch(() => []),
+        fetchCategoryDetails("Semua").catch(() => ({ details: [] })),
+        fetchWallets(false, true, accountId).catch(() => []),
+      ]);
+      setOverview(ov);
+      setBudget(b);
+      setTrend(tr);
+      setCatStyles(
+        Object.fromEntries(
+          (cds.details || []).map((c) => [c.name, { color: c.color, icon: c.icon }])
+        )
+      );
+      setWalletStyles(
+        Object.fromEntries(ws.map((w) => [w.name, { color: w.color, icon: w.icon }]))
+      );
+    } catch {
+      // handled gracefully
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    setLoading(true);
-    Promise.all([
-      fetchMonthlyOverview(monthKey, accountId),
-      apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(monthKey)}`),
-      fetchMonthlyTrend(monthKey, 6, accountId).catch(() => []),
-    ])
-      .then(([ov, b, tr]) => {
-        setOverview(ov);
-        setBudget(b);
-        setTrend(tr);
-      })
-      .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [monthKey, accountId, preferences.first_day_of_month, preferences.carry_over, preferences.ignore_future_balance]);
+    setDrillCat(null);
+    setDrillTxs([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthKey, accountId]);
+
+  useEffect(() => {
+    loadAll();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    monthKey,
+    accountId,
+    preferences.first_day_of_month,
+    preferences.carry_over,
+    preferences.ignore_future_balance,
+    refreshToken,
+  ]);
+
+  useEffect(() => {
+    if (!drillCat) return;
+    const onBack = (e: Event) => {
+      e.preventDefault();
+      setDrillCat(null);
+    };
+    window.addEventListener("mc-back", onBack);
+    return () => window.removeEventListener("mc-back", onBack);
+  }, [drillCat]);
+
+  const loadDrillTransactions = async (
+    item: { category: string; color: string; icon: string; mode: "Expense" | "Income"; total: number },
+    ov: MonthlyOverview | null = overview
+  ) => {
+    if (!ov) return;
+    setDrillLoading(true);
+    try {
+      const params = new URLSearchParams({
+        start_dt: `${ov.period_start} 00:00:00`,
+        end_dt: `${ov.period_end} 23:59:59`,
+        category: item.category,
+        tx_type: item.mode,
+      });
+      if (accountId !== null && accountId !== undefined) {
+        params.set("account_id", String(accountId));
+      }
+      const res = await apiFetch<{ items: TransactionRow[] }>(
+        `/api/transactions?${params.toString()}`
+      );
+      setDrillTxs(res.items || []);
+    } catch {
+      setDrillTxs([]);
+    } finally {
+      setDrillLoading(false);
+    }
+  };
+
+  const openDrill = (entry: {
+    category: string;
+    color: string;
+    icon: string;
+    amount: number;
+  }) => {
+    const target = {
+      category: entry.category,
+      color: entry.color,
+      icon: entry.icon,
+      mode: structureMode,
+      total: entry.amount,
+    };
+    setDrillCat(target);
+    loadDrillTransactions(target);
+  };
+
+  const structureItems =
+    structureMode === "Income"
+      ? overview?.income_structure || []
+      : overview?.expense_structure || [];
 
   const varItems = budget?.variable_items || budget?.items || [];
   const fixItems = budget?.fix_spending_items || [];
+
+  if (drillCat && overview) {
+    return (
+      <div className="space-y-4">
+        <button
+          type="button"
+          onClick={() => setDrillCat(null)}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali ke Statistik
+        </button>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <span
+                className="h-3.5 w-3.5 shrink-0 rounded-full"
+                style={{ backgroundColor: drillCat.color }}
+              />
+              <div className="min-w-0">
+                <h2 className="truncate text-base font-bold text-slate-900">
+                  {drillCat.category}
+                </h2>
+                <p className="text-[11px] text-slate-500">
+                  {drillCat.mode === "Income" ? "Pemasukan" : "Pengeluaran"} ·{" "}
+                  {overview.period_start} s/d {overview.period_end}
+                </p>
+              </div>
+            </div>
+            <div
+              className="shrink-0 text-right text-base font-extrabold"
+              style={{
+                color:
+                  drillCat.mode === "Income"
+                    ? preferences.income_color
+                    : preferences.expense_color,
+              }}
+            >
+              {formatIDR(drillCat.mode === "Income" ? drillCat.total : -Math.abs(drillCat.total))}
+            </div>
+          </div>
+        </div>
+
+        {drillLoading ? (
+          <div className="flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white py-10 text-xs font-semibold text-slate-500 shadow-sm">
+            <Loader2 className="h-4 w-4 animate-spin text-teal-700" />
+            Memuat transaksi...
+          </div>
+        ) : (
+          <DailyTransactionList
+            transactions={drillTxs}
+            categoryStyles={catStyles}
+            walletStyles={walletStyles}
+            dateLocale={dateLocale}
+            incomeColor={preferences.income_color}
+            expenseColor={preferences.expense_color}
+            emptyMessage={`Belum ada transaksi ${drillCat.category} pada periode ini.`}
+            onOpenTransaction={onOpenTransaction}
+            onTransactionsChanged={async () => {
+              await loadAll();
+              await loadDrillTransactions(drillCat);
+            }}
+            accountId={accountId}
+          />
+        )}
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -177,10 +358,38 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
         )}
       </div>
 
-      {/* Expense Structure Donut */}
+      {/* Expense / Income Structure Donut */}
       <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-bold text-slate-900">Expense Structure</h3>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <h3 className="text-sm font-bold text-slate-900">
+              {structureMode === "Income" ? "Income Structure" : "Expense Structure"}
+            </h3>
+            <div className="inline-flex rounded-lg border border-slate-200 bg-slate-100 p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setStructureMode("Expense")}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  structureMode === "Expense"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Pengeluaran
+              </button>
+              <button
+                type="button"
+                onClick={() => setStructureMode("Income")}
+                className={`rounded-md px-2 py-0.5 transition ${
+                  structureMode === "Income"
+                    ? "bg-white text-slate-900 shadow-sm"
+                    : "text-slate-500 hover:text-slate-800"
+                }`}
+              >
+                Pemasukan
+              </button>
+            </div>
+          </div>
           <button
             type="button"
             onClick={() => onNavigate("insights")}
@@ -193,9 +402,11 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
 
         {loading && !overview ? (
           <div className="py-8 text-center text-xs text-slate-500">Memuat grafik...</div>
-        ) : !overview || overview.expense_structure.length === 0 ? (
+        ) : !overview || structureItems.length === 0 ? (
           <div className="py-8 text-center text-xs text-slate-500">
-            Belum ada pengeluaran pada periode ini.
+            {structureMode === "Income"
+              ? "Belum ada pemasukan pada periode ini."
+              : "Belum ada pengeluaran pada periode ini."}
           </div>
         ) : (
           <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-2">
@@ -203,14 +414,18 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
                   <Pie
-                    data={overview.expense_structure}
+                    data={structureItems}
                     dataKey="amount"
                     nameKey="category"
                     innerRadius={52}
                     outerRadius={82}
                     paddingAngle={2}
+                    onClick={(entry) => {
+                      if (entry && entry.category) openDrill(entry);
+                    }}
+                    className="cursor-pointer outline-none"
                   >
-                    {overview.expense_structure.map((entry) => (
+                    {structureItems.map((entry) => (
                       <Cell key={entry.category} fill={entry.color || "#0F766E"} />
                     ))}
                   </Pie>
@@ -218,9 +433,14 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
                 </PieChart>
               </ResponsiveContainer>
             </div>
-            <div className="space-y-1.5">
-              {overview.expense_structure.map((item) => (
-                <div key={item.category} className="flex items-center justify-between text-xs">
+            <div className="space-y-1">
+              {structureItems.map((item) => (
+                <button
+                  key={item.category}
+                  type="button"
+                  onClick={() => openDrill(item)}
+                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-xs transition hover:bg-slate-50"
+                >
                   <div className="flex min-w-0 items-center gap-2">
                     <span
                       className="h-2.5 w-2.5 shrink-0 rounded-full"
@@ -228,11 +448,12 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
                     />
                     <span className="truncate font-semibold text-slate-800">{item.category}</span>
                   </div>
-                  <div className="shrink-0 pl-2 text-right">
+                  <div className="flex shrink-0 items-center gap-1 pl-2 text-right">
                     <span className="font-bold text-slate-900">{formatIDR(item.amount)}</span>
-                    <span className="ml-1.5 text-[10px] text-slate-500">{item.pct}%</span>
+                    <span className="text-[10px] text-slate-500">{item.pct}%</span>
+                    <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </div>

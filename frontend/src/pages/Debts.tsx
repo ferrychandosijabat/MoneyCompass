@@ -12,6 +12,7 @@ import {
 import { BottomSheet } from "../components/BottomSheet";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
@@ -624,20 +625,17 @@ export const Debts: React.FC = () => {
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Nominal (IDR)
             </label>
-            <input
-              type="number"
-              min="1"
-              step="any"
+            <CurrencyInput
               value={curPrincipal}
-              onChange={(e) => {
+              onValueChange={(raw) => {
                 if (isEdit) {
-                  setEditPrincipal(e.target.value);
+                  setEditPrincipal(raw);
                   setEditDirty(true);
                 } else {
-                  setDebtField("principal", e.target.value);
+                  setDebtField("principal", raw);
                 }
               }}
-              placeholder="Rp 0"
+              placeholder="0"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold"
               required
             />
@@ -914,14 +912,10 @@ export const Debts: React.FC = () => {
             <label className="mb-1 block text-xs font-semibold text-slate-700">
               Nominal Bayar (IDR)
             </label>
-            <input
-              type="number"
-              min="1"
-              max={selectedDebt.remaining_amount}
-              step="any"
+            <CurrencyInput
               value={payAmount}
-              onChange={(e) => {
-                setPayAmount(e.target.value);
+              onValueChange={(raw) => {
+                setPayAmount(raw);
                 setPayDirty(true);
               }}
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold"
@@ -1189,13 +1183,10 @@ export const Debts: React.FC = () => {
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Nominal Tambahan (IDR)
               </label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <CurrencyInput
                 value={increaseAddAmt}
-                onChange={(e) => setIncreaseAddAmt(e.target.value)}
-                placeholder="Mis. 50000"
+                onValueChange={setIncreaseAddAmt}
+                placeholder="Mis. 50.000"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm font-bold"
                 required
               />

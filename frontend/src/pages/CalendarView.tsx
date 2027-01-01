@@ -1,15 +1,23 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { CalendarClock, Loader2, Plus } from "lucide-react";
+import { ArrowLeftRight, CalendarClock, Loader2, Plus } from "lucide-react";
+import { CategoryIcon } from "../components/CategoryVisuals";
 import { MonthHeaderBar } from "../components/MonthHeaderBar";
 import {
   apiFetch,
   CalendarDaySummary,
+  CategoryStyle,
+  fetchCategoryDetails,
   fetchMonthlyOverview,
+  fetchWallets,
   formatIDR,
+  FutureBillOccurrence,
   MonthlyOverview,
   Preferences,
   TransactionRow,
 } from "../lib/api";
+import { notifyFeedback } from "../lib/feedback";
+import { resolveTransactionIconBg } from "../lib/formatters";
+import { generateIdempotencyKey } from "../lib/offlineQueue";
 
 interface CalendarViewProps {
   monthKey: string;
@@ -20,6 +28,7 @@ interface CalendarViewProps {
   onOpenPending: () => void;
   onQuickAddAtDate: (dateDisplay: string) => void;
   onOpenTransaction?: (tx: TransactionRow) => void;
+  onTransactionsChanged?: () => void;
   refreshToken?: number;
 }
 
@@ -45,11 +54,15 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
   onOpenPending,
   onQuickAddAtDate,
   onOpenTransaction,
+  onTransactionsChanged,
   refreshToken = 0,
 }) => {
   const [overview, setOverview] = useState<MonthlyOverview | null>(null);
   const [txs, setTxs] = useState<TransactionRow[]>([]);
+  const [catStyles, setCatStyles] = useState<Record<string, CategoryStyle>>({});
+  const [walletStyles, setWalletStyles] = useState<Record<string, CategoryStyle>>({});
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
+  const [payingBillKey, setPayingBillKey] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const loadData = async () => {
@@ -57,10 +70,27 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
     try {
       const ov = await fetchMonthlyOverview(monthKey, accountId);
       setOverview(ov);
-      const tRes = await apiFetch<{ items: TransactionRow[] }>(
-        `/api/transactions?start_dt=${encodeURIComponent(`${ov.period_start} 00:00:00`)}&end_dt=${encodeURIComponent(`${ov.period_end} 23:59:59`)}`
-      );
+      const txParams = new URLSearchParams({
+        start_dt: `${ov.period_start} 00:00:00`,
+        end_dt: `${ov.period_end} 23:59:59`,
+      });
+      if (accountId !== null && accountId !== undefined) {
+        txParams.set("account_id", String(accountId));
+      }
+      const [tRes, cds, ws] = await Promise.all([
+        apiFetch<{ items: TransactionRow[] }>(`/api/transactions?${txParams.toString()}`),
+        fetchCategoryDetails("Semua").catch(() => ({ details: [] })),
+        fetchWallets(false, true, accountId).catch(() => []),
+      ]);
       setTxs(tRes.items || []);
+      setCatStyles(
+        Object.fromEntries(
+          (cds.details || []).map((c) => [c.name, { color: c.color, icon: c.icon }])
+        )
+      );
+      setWalletStyles(
+        Object.fromEntries(ws.map((w) => [w.name, { color: w.color, icon: w.icon }]))
+      );
       if (!selectedDate && ov.calendar_days.length > 0) {
         const todayIso = new Date().toISOString().slice(0, 10);
         const match = ov.calendar_days.find((d) => d.date === todayIso);
@@ -70,6 +100,28 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
       // handled gracefully
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handlePayFutureBill = async (fr: FutureBillOccurrence) => {
+    const key = `${fr.bill_id}-${fr.due_date}`;
+    setPayingBillKey(key);
+    try {
+      await apiFetch(`/api/bills/${fr.bill_id}/pay`, {
+        method: "POST",
+        headers: { "Idempotency-Key": generateIdempotencyKey("bill") },
+        body: JSON.stringify({ paid_at: `${fr.due_date} 12:00:00` }),
+      });
+      notifyFeedback("success", `Tagihan "${fr.title}" berhasil dicatat.`);
+      await loadData();
+      onTransactionsChanged?.();
+    } catch (e) {
+      notifyFeedback(
+        "error",
+        e instanceof Error ? e.message : "Gagal mencatat pembayaran tagihan."
+      );
+    } finally {
+      setPayingBillKey(null);
     }
   };
 
@@ -214,17 +266,33 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                 <CalendarClock className="h-3.5 w-3.5" />
                 Pratinjau Tagihan Rutin (Future Recurring)
               </div>
-              {selectedDayInfo.future_recurring.map((fr) => (
-                <div
-                  key={`${fr.bill_id}-${fr.due_date}`}
-                  className="flex items-center justify-between text-xs text-amber-900"
-                >
-                  <span>
-                    {fr.title} <span className="opacity-70">({fr.wallet})</span>
-                  </span>
-                  <span className="font-bold">-{formatIDR(fr.amount)}</span>
-                </div>
-              ))}
+              {selectedDayInfo.future_recurring.map((fr) => {
+                const frKey = `${fr.bill_id}-${fr.due_date}`;
+                const isPaying = payingBillKey === frKey;
+                return (
+                  <div
+                    key={frKey}
+                    className="flex items-center justify-between gap-2 text-xs text-amber-900"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <span className="truncate font-semibold">{fr.title}</span>{" "}
+                      <span className="opacity-70">({fr.wallet})</span>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="font-bold">-{formatIDR(fr.amount)}</span>
+                      <button
+                        type="button"
+                        disabled={isPaying}
+                        onClick={() => handlePayFutureBill(fr)}
+                        className="inline-flex items-center gap-1 rounded-md bg-teal-700 px-2 py-1 text-[10px] font-bold text-white hover:bg-teal-800 disabled:opacity-60"
+                      >
+                        {isPaying && <Loader2 className="h-3 w-3 animate-spin" />}
+                        Catat Bayar
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -234,46 +302,63 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
             </div>
           ) : (
             <div className="divide-y divide-slate-100">
-              {selectedDayTxs.map((tx) => (
-                <div
-                  key={tx.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => onOpenTransaction?.(tx)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onOpenTransaction?.(tx);
-                    }
-                  }}
-                  className="flex cursor-pointer items-center justify-between py-2 text-xs hover:bg-slate-50"
-                >
-                  <div className="min-w-0 pr-2">
-                    <div className="truncate font-bold text-slate-900">
-                      {tx.category}
-                      {tx.subcategory ? ` · ${tx.subcategory}` : ""}
-                    </div>
-                    <div className="truncate text-[11px] text-slate-500">
-                      {tx.memo || tx.wallet_raw} · {tx.wallet_raw}
-                    </div>
-                  </div>
+              {selectedDayTxs.map((tx) => {
+                const isTf = tx.type === "Transfer";
+                const iconBg = resolveTransactionIconBg(tx, catStyles, walletStyles);
+                const catIcon = catStyles[tx.category]?.icon || "tag";
+                return (
                   <div
-                    className="shrink-0 font-extrabold"
-                    style={{
-                      color:
-                        tx.type === "Income"
-                          ? preferences.income_color
-                          : tx.type === "Expense"
-                          ? preferences.expense_color
-                          : "#0369A1",
+                    key={tx.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onOpenTransaction?.(tx)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        onOpenTransaction?.(tx);
+                      }
                     }}
+                    className="flex cursor-pointer items-center justify-between gap-2.5 py-2 text-xs hover:bg-slate-50"
                   >
-                    {tx.type === "Transfer"
-                      ? formatIDR(Math.abs(tx.amount))
-                      : formatIDR(tx.amount, true)}
+                    <div className="flex min-w-0 items-center gap-2.5 pr-2">
+                      <span
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-white shadow-sm"
+                        style={{ backgroundColor: iconBg }}
+                      >
+                        {isTf ? (
+                          <ArrowLeftRight className="h-3.5 w-3.5" />
+                        ) : (
+                          <CategoryIcon icon={catIcon} className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate font-bold text-slate-900">
+                          {tx.category}
+                          {tx.subcategory ? ` · ${tx.subcategory}` : ""}
+                        </div>
+                        <div className="truncate text-[11px] text-slate-500">
+                          {tx.memo || tx.wallet_raw} · {tx.wallet_raw}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="shrink-0 font-extrabold"
+                      style={{
+                        color:
+                          tx.type === "Income"
+                            ? preferences.income_color
+                            : tx.type === "Expense"
+                            ? preferences.expense_color
+                            : "#0369A1",
+                      }}
+                    >
+                      {tx.type === "Transfer"
+                        ? formatIDR(Math.abs(tx.amount))
+                        : formatIDR(tx.amount, true)}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </div>

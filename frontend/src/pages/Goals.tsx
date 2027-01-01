@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { ArrowLeft, CheckCircle2, Pencil, Plus, Target, Trash2 } from "lucide-react";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { CurrencyInput } from "../components/CurrencyInput";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
@@ -291,24 +292,18 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-700">Target Amount</label>
-              <input
-                type="number"
-                min="1"
-                step="any"
+              <CurrencyInput
                 value={targetAmount}
-                onChange={(e) => setTargetAmount(e.target.value)}
+                onValueChange={setTargetAmount}
                 className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
                 required
               />
             </div>
             <div>
               <label className="text-xs font-semibold text-slate-700">Saldo Awal Goal</label>
-              <input
-                type="number"
-                min="0"
-                step="any"
+              <CurrencyInput
                 value={currentAmount}
-                onChange={(e) => setCurrentAmount(e.target.value)}
+                onValueChange={setCurrentAmount}
                 className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
               />
             </div>
@@ -458,13 +453,10 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
               {g.status === "ONGOING" && (
                 <div className="space-y-2">
                   <div className="flex gap-1.5">
-                    <input
-                      type="number"
-                      min="1"
-                      step="any"
+                    <CurrencyInput
                       value={contribMap[g.id] || ""}
-                      onChange={(e) =>
-                        setContribMap((prev) => ({ ...prev, [g.id]: e.target.value }))
+                      onValueChange={(raw) =>
+                        setContribMap((prev) => ({ ...prev, [g.id]: raw }))
                       }
                       placeholder="Tambah tabungan (Rp)"
                       className="flex-1 rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
