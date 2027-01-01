@@ -707,6 +707,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
         bill_cols = {r[1] for r in conn.execute("PRAGMA table_info(recurring_bills)").fetchall()}
         if "future_preview_enabled" not in bill_cols:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN future_preview_enabled BOOLEAN DEFAULT 1")
+        if "subcategory" not in bill_cols:
+            conn.execute("ALTER TABLE recurring_bills ADD COLUMN subcategory TEXT DEFAULT ''")
 
         debt_cols = {r[1] for r in conn.execute("PRAGMA table_info(debts)").fetchall()}
         if "color" not in debt_cols:

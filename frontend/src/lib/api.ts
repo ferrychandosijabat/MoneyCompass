@@ -221,6 +221,7 @@ export interface RecurringBill {
   id: number;
   title: string;
   category: string;
+  subcategory?: string;
   wallet: string;
   amount: number;
   frequency: "WEEKLY" | "MONTHLY" | "YEARLY";

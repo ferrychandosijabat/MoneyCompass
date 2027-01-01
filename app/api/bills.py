@@ -26,6 +26,7 @@ router = APIRouter(prefix="/api/bills", tags=["bills"])
 class BillCreateRequest(BaseModel):
     title: str
     category: str
+    subcategory: str = ""
     wallet: str
     amount: float
     frequency: str = "MONTHLY"
@@ -39,6 +40,7 @@ class BillCreateRequest(BaseModel):
 class BillUpdateRequest(BaseModel):
     title: str | None = None
     category: str | None = None
+    subcategory: str | None = None
     wallet: str | None = None
     amount: float | None = None
     frequency: str | None = None

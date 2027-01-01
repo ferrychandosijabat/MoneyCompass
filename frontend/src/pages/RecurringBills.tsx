@@ -60,6 +60,7 @@ export const RecurringBills: React.FC = () => {
     {
       title: "Kos",
       category: "Kos",
+      subcategory: "",
       wallet: "GoPay",
       amount: "1400000",
       frequency: "MONTHLY" as "MONTHLY" | "WEEKLY" | "YEARLY",
@@ -71,6 +72,7 @@ export const RecurringBills: React.FC = () => {
   );
   const title = billDraft.title;
   const category = billDraft.category;
+  const subcategory = billDraft.subcategory || "";
   const wallet = billDraft.wallet;
   const amount = billDraft.amount;
   const frequency = billDraft.frequency;
@@ -125,6 +127,7 @@ export const RecurringBills: React.FC = () => {
 
   const openCreateBill = () => {
     setEditingBillId(null);
+    setBillField("subcategory", "");
     setFuturePreview(true);
     setBillActive(true);
     setError(null);
@@ -135,6 +138,7 @@ export const RecurringBills: React.FC = () => {
     setEditingBillId(bill.id);
     setBillField("title", bill.title);
     setBillField("category", bill.category);
+    setBillField("subcategory", bill.subcategory || "");
     setBillField("wallet", bill.wallet);
     setBillField("amount", String(bill.amount));
     setBillField("frequency", bill.frequency);
@@ -156,6 +160,7 @@ export const RecurringBills: React.FC = () => {
     const payload = {
       title,
       category: resolvedCat,
+      subcategory,
       wallet,
       amount: parseFloat(amount),
       frequency,
@@ -251,9 +256,11 @@ export const RecurringBills: React.FC = () => {
         title="Pilih Kategori"
         categories={catDetails}
         selectedCategory={category}
-        allowSubcategories={false}
-        onSelect={(catName) => {
+        selectedSubcategory={subcategory}
+        allowSubcategories
+        onSelect={(catName, subName) => {
           setBillField("category", catName);
+          setBillField("subcategory", subName);
           setPickerView(null);
         }}
         onBack={() => setPickerView(null)}
@@ -332,7 +339,11 @@ export const RecurringBills: React.FC = () => {
                   />
                 </span>
                 <span className="truncate">
-                  {category === "__UNLISTED__" ? "Others" : category}
+                  {category === "__UNLISTED__"
+                    ? "Others"
+                    : subcategory
+                    ? `${category} · ${subcategory}`
+                    : category}
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -517,7 +528,7 @@ export const RecurringBills: React.FC = () => {
                   )}
                 </div>
                 <p className="mt-1 text-xs text-slate-600">
-                  {bill.category} · {bill.wallet} · {bill.frequency} (tgl {bill.due_day})
+                  {bill.subcategory ? `${bill.category} · ${bill.subcategory}` : bill.category} · {bill.wallet} · {bill.frequency} (tgl {bill.due_day})
                 </p>
                 <p className="mt-1 text-xs text-slate-700">
                   Jatuh tempo: <strong>{bill.next_due_date}</strong> (

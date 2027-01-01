@@ -59,6 +59,7 @@ def _annotate_bill(row: Any, ref_date: date) -> dict[str, Any]:
         "id": row["id"],
         "title": row["title"],
         "category": row["category"],
+        "subcategory": str(row["subcategory"] or "") if "subcategory" in row.keys() else "",
         "wallet": row["wallet"],
         "amount": float(row["amount"]),
         "frequency": row["frequency"],
@@ -83,6 +84,7 @@ def create_recurring_bill(
     auto_remind_days: int = 3,
     is_active: bool = True,
     future_preview_enabled: bool = True,
+    subcategory: str = "",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Create a recurring bill schedule."""
@@ -102,14 +104,15 @@ def create_recurring_bill(
         cur = conn.execute(
             """
             INSERT INTO recurring_bills (
-                user_id, title, category, wallet, amount, frequency, due_day,
+                user_id, title, category, subcategory, wallet, amount, frequency, due_day,
                 next_due_date, auto_remind_days, is_active, future_preview_enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
                 title.strip(),
                 category.strip(),
+                (subcategory or "").strip(),
                 wallet.strip(),
                 amt,
                 freq,
@@ -148,7 +151,7 @@ def update_recurring_bill(
         conn.execute(
             """
             UPDATE recurring_bills
-            SET title = ?, category = ?, wallet = ?, amount = ?, frequency = ?,
+            SET title = ?, category = ?, subcategory = ?, wallet = ?, amount = ?, frequency = ?,
                 due_day = ?, next_due_date = ?, auto_remind_days = ?, is_active = ?,
                 future_preview_enabled = ?
             WHERE id = ?
@@ -156,6 +159,7 @@ def update_recurring_bill(
             (
                 str(merged["title"]).strip(),
                 str(merged["category"]).strip(),
+                str(merged.get("subcategory") or "").strip(),
                 str(merged["wallet"]).strip(),
                 float(merged["amount"]),
                 freq,
@@ -325,14 +329,15 @@ def pay_recurring_bill(
         cur_tx = conn.execute(
             """
             INSERT INTO transactions (
-                user_id, timestamp, type, category, amount, currency, memo,
+                user_id, timestamp, type, category, subcategory, amount, currency, memo,
                 wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key
-            ) VALUES (?, ?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
+            ) VALUES (?, ?, 'Expense', ?, ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
             """,
             (
                 uid,
                 ts_iso,
                 str(bill["category"]),
+                str(bill["subcategory"] or "") if "subcategory" in bill.keys() else "",
                 signed_amount,
                 memo,
                 pay_wallet,
