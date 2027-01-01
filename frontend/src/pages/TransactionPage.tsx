@@ -1458,6 +1458,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
           <label className="mb-1 block text-xs font-semibold text-slate-700">Memo</label>
           <input
             value={memo}
+            maxLength={200}
             onChange={(e) => setMemo(e.target.value)}
             className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
           />

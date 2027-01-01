@@ -216,6 +216,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
         <form onSubmit={handleAddAccount} className="flex gap-2">
           <input
             value={newAccName}
+            maxLength={50}
             onChange={(e) => setNewAccName(e.target.value)}
             placeholder="Nama akun baru"
             className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
@@ -237,6 +238,7 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
                   <input
                     autoFocus
                     value={editingAccName}
+                    maxLength={50}
                     onChange={(e) => setEditingAccName(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Enter") {

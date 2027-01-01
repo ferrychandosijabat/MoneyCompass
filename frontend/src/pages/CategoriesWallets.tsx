@@ -580,6 +580,7 @@ export const CategoriesWallets: React.FC<{
                   </label>
                   <input
                     value={wName}
+                    maxLength={50}
                     onChange={(e) => setWName(e.target.value)}
                     placeholder="Mis. OVO, Mandiri, Dana, Tabungan"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -1276,6 +1277,7 @@ export const CategoriesWallets: React.FC<{
                   </label>
                   <input
                     value={wName}
+                    maxLength={50}
                     onChange={(e) => setWName(e.target.value)}
                     placeholder="Mis. OVO, Mandiri, Dana, Tabungan"
                     className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

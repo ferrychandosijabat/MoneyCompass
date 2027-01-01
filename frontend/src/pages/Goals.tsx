@@ -224,6 +224,7 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
               <label className="text-xs font-semibold text-slate-700">Name</label>
               <input
                 value={name}
+                maxLength={50}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Contoh: Dana Darurat"
                 className="mt-0.5 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"

@@ -14,6 +14,13 @@ from pathlib import Path
 from typing import Any, Iterator
 
 SCHEMA_VERSION = 5
+MAX_NAME_LENGTH = 50
+MAX_MEMO_LENGTH = 200
+
+
+def _validate_max_len(value: str, max_len: int, label: str) -> None:
+    if len(value or "") > max_len:
+        raise ValueError(f"{label} maksimal {max_len} karakter.")
 
 _CURRENT_USER_ID: ContextVar[int] = ContextVar("current_user_id", default=1)
 
@@ -1586,6 +1593,7 @@ def upsert_wallet(
     clean_name = name.strip()
     if not clean_name:
         raise ValueError("Wallet name cannot be empty.")
+    _validate_max_len(clean_name, MAX_NAME_LENGTH, "Nama dompet")
     def_c, def_i = default_wallet_style(clean_name)
     res_color = normalize_wallet_color(color, fallback=def_c)
     res_icon = normalize_wallet_icon(icon, fallback=def_i)
@@ -1965,6 +1973,7 @@ def upsert_category(
     clean_name = (name or "").strip()
     if not clean_name or clean_name == "__UNLISTED__":
         raise ValueError("Nama kategori tidak boleh kosong.")
+    _validate_max_len(clean_name, MAX_NAME_LENGTH, "Nama kategori")
     if clean_name.lower() == "transfer":
         raise ValueError("Kategori 'Transfer' dikelola otomatis oleh sistem.")
 
@@ -2099,6 +2108,7 @@ def create_subcategory(
     clean_sub = (name or "").strip()
     if not clean_cat or not clean_sub:
         raise ValueError("Nama kategori dan subkategori wajib diisi.")
+    _validate_max_len(clean_sub, MAX_NAME_LENGTH, "Nama subkategori")
     with get_connection(db_path) as conn:
         cat_row = conn.execute(
             "SELECT id, name FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)",
@@ -2446,6 +2456,8 @@ def create_transaction_template(
     clean_name = (name or "").strip()
     if not clean_name:
         raise ValueError("Nama template tidak boleh kosong.")
+    _validate_max_len(clean_name, MAX_NAME_LENGTH, "Nama template")
+    _validate_max_len((memo or "").strip(), MAX_MEMO_LENGTH, "Memo")
     items = list_transaction_templates(db_path=db_path)
     new_item: dict[str, Any] = {
         "id": secrets.token_hex(6),
@@ -2590,6 +2602,7 @@ def create_account(
     clean = (name or "").strip()
     if not clean:
         raise ValueError("Nama akun tidak boleh kosong.")
+    _validate_max_len(clean, MAX_NAME_LENGTH, "Nama akun")
     with get_connection(db_path) as conn:
         max_order = int(
             conn.execute(

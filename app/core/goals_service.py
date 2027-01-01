@@ -80,6 +80,10 @@ def create_goal(
     clean_name = (name or "").strip()
     if not clean_name:
         raise ValueError("Nama target (Goal) tidak boleh kosong.")
+    if len(clean_name) > 50:
+        raise ValueError("Nama target (Goal) maksimal 50 karakter.")
+    if len((memo or "").strip()) > 200:
+        raise ValueError("Memo maksimal 200 karakter.")
     tgt = to_decimal(target_amount)
     if tgt <= Decimal("0"):
         raise ValueError("Target nominal harus lebih dari 0.")

@@ -716,6 +716,7 @@ export const CategoriesDashboard: React.FC<{
                     </label>
                     <input
                       value={newSubName}
+                      maxLength={50}
                       onChange={(e) => setNewSubName(e.target.value)}
                       placeholder="Mis. Jajan, Online Food"
                       className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
@@ -767,6 +768,7 @@ export const CategoriesDashboard: React.FC<{
                   <div className="flex gap-1.5">
                     <input
                       value={newSubName}
+                      maxLength={50}
                       onChange={(e) => setNewSubName(e.target.value)}
                       placeholder="Tambah subkategori (mis. Jajan)..."
                       className="min-w-0 flex-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs"

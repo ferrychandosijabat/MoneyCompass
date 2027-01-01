@@ -808,6 +808,7 @@ export const QuickEntrySheet: React.FC<QuickEntrySheetProps> = ({
         <div className="flex gap-1.5">
           <input
             value={memo}
+            maxLength={200}
             onChange={(e) => setMemo(e.target.value)}
             placeholder="Memo singkat (opsional)"
             className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
