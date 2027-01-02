@@ -390,45 +390,7 @@ export const RecurringBills: React.FC = () => {
           Kembali
         </button>
 
-        {summary && (
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-              Total Tagihan
-            </div>
-            <div className="mt-1 text-sm font-extrabold text-slate-900">
-              {formatIDR(summary.total_bills_amount)}
-            </div>
-            <div className="mt-0.5 text-[10px] text-slate-500">
-              {summary.total_bills_count} tagihan aktif
-            </div>
-          </div>
-          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 shadow-sm">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-              Sudah Dibayar
-            </div>
-            <div className="mt-1 text-sm font-extrabold text-emerald-800">
-              {formatIDR(summary.paid_this_month_amount)}
-            </div>
-            <div className="mt-0.5 text-[10px] text-emerald-700">
-              {summary.paid_this_month_count} bulan ini
-            </div>
-          </div>
-          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 shadow-sm">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
-              Belum Dibayar
-            </div>
-            <div className="mt-1 text-sm font-extrabold text-amber-900">
-              {formatIDR(summary.unpaid_this_month_amount)}
-            </div>
-            <div className="mt-0.5 text-[10px] text-amber-800">
-              {summary.unpaid_this_month_count} bulan ini
-            </div>
-          </div>
-        </div>
-      )}
-
-      {error && (
+        {error && (
           <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
             {error}
           </div>
