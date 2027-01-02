@@ -275,26 +275,38 @@ export const Budgets: React.FC<BudgetsProps> = ({
 
   const detailChartData = useMemo(() => {
     const bounds = getMonthBounds(monthKey);
+    const nowMk = currentMonthKey();
     const dailyTotals = new Map<number, number>();
+    let maxTxDay = 0;
     for (const tx of detailMatchedTxs) {
       const day = parseInt(String(tx.timestamp).slice(8, 10), 10);
       if (day >= 1 && day <= bounds.daysInMonth) {
         dailyTotals.set(day, (dailyTotals.get(day) || 0) + Math.abs(tx.amount));
+        if (day > maxTxDay) maxTxDay = day;
       }
     }
+    const lastDayToPlot =
+      monthKey < nowMk
+        ? bounds.daysInMonth
+        : monthKey === nowMk
+        ? Math.min(bounds.daysInMonth, Math.max(new Date().getDate(), maxTxDay, 1))
+        : Math.max(maxTxDay, 1);
+
     let running = 0;
     const shortMon = new Date(
       Number(monthKey.slice(0, 4)),
       Number(monthKey.slice(5, 7)) - 1,
       1
     ).toLocaleDateString("id-ID", { month: "short" });
-    const points: { day: number; label: string; cumulative: number }[] = [];
-    for (let d = 1; d <= bounds.daysInMonth; d++) {
-      running += dailyTotals.get(d) || 0;
+    const points: { day: number; label: string; cumulative: number; daily: number }[] = [];
+    for (let d = 1; d <= lastDayToPlot; d++) {
+      const dayAmt = Math.round(dailyTotals.get(d) || 0);
+      running += dayAmt;
       points.push({
         day: d,
         label: `${shortMon} ${d}`,
         cumulative: Math.round(running),
+        daily: dayAmt,
       });
     }
     return points;
@@ -744,8 +756,8 @@ export const Budgets: React.FC<BudgetsProps> = ({
     const catStyle = data?.category_styles?.[detailBudget.category];
     const accentColor = catStyle?.color || "#0F766E";
     const isOver = detailBudget.remaining_amount < 0;
-    const avgPerDay =
-      bounds.daysInMonth > 0 ? detailBudget.spent_amount / bounds.daysInMonth : 0;
+    const elapsedDays = Math.max(1, detailChartData.length);
+    const avgPerDay = detailBudget.spent_amount / elapsedDays;
     const targetListLabel =
       detailBudget.targets && detailBudget.targets.length > 0
         ? detailBudget.targets
@@ -898,7 +910,15 @@ export const Budgets: React.FC<BudgetsProps> = ({
                   }
                 />
                 <Tooltip
-                  formatter={(v: number) => [formatIDR(v), "Kumulatif"]}
+                  formatter={(v: number, _name: string, props: { payload?: { daily?: number } }) => {
+                    const dayAmt = props?.payload?.daily ?? 0;
+                    return [
+                      dayAmt > 0
+                        ? `${formatIDR(v)} (+${formatIDR(dayAmt)} hari ini)`
+                        : formatIDR(v),
+                      "Total s/d hari ini",
+                    ];
+                  }}
                   contentStyle={tooltipStyle}
                   labelStyle={{
                     color: isDark ? "#CBD5E1" : "#334155",
