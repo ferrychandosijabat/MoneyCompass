@@ -16,6 +16,7 @@ import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { ReorderListSheet } from "../components/ReorderListSheet";
 import {
   apiFetch,
@@ -109,6 +110,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
   const [detailFilterKey, setDetailFilterKey] = useState<string | null>(null);
   const [monthExpenses, setMonthExpenses] = useState<TransactionRow[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [listLoading, setListLoading] = useState(true);
   const [isFixSpending, setIsFixSpending] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [editingBudgetMode, setEditingBudgetMode] = useState(false);
@@ -149,6 +151,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
 
   const loadBudgets = async (mk = monthKey) => {
     setError(null);
+    setListLoading(true);
     try {
       const [res, cRes, ws] = await Promise.all([
         apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(mk)}`),
@@ -169,6 +172,8 @@ export const Budgets: React.FC<BudgetsProps> = ({
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat anggaran.");
+    } finally {
+      setListLoading(false);
     }
   };
 
@@ -1129,7 +1134,12 @@ export const Budgets: React.FC<BudgetsProps> = ({
       )}
 
       {/* Budget Cards */}
-      {data && (
+      {listLoading && data && (
+        <PageLoadingBanner label="Memperbarui anggaran..." />
+      )}
+      {listLoading && !data ? (
+        <PageLoadingSkeleton label="Memuat anggaran..." count={4} columnsClass="md:grid-cols-2" />
+      ) : data && (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {data.items.map((item) => {
             const barWidth = Math.min(100, item.utilization_pct);

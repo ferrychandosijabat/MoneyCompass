@@ -25,6 +25,7 @@ import {
   CategoryIconGroup,
 } from "../components/CategoryVisuals";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import {
   PeriodCustomModal,
   PeriodFilterBar,
@@ -80,6 +81,8 @@ export const CategoriesDashboard: React.FC<{
   const [categories, setCategories] = useState<CategoryDetail[]>([]);
   const [wallets, setWallets] = useState<WalletBalance[]>([]);
   const [reorderOpen, setReorderOpen] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Selected category detail / transactions sub-page
   const [selectedCatName, setSelectedCatName] = useState<string | null>(null);
@@ -203,6 +206,8 @@ export const CategoriesDashboard: React.FC<{
 
   const loadAll = async () => {
     setError(null);
+    if (categories.length === 0) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const [cRes, rRes, wRes] = await Promise.all([
         fetchCategoryDetails("Semua"),
@@ -214,6 +219,9 @@ export const CategoriesDashboard: React.FC<{
       setWallets(wRes || []);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat dashboard kategori.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -1337,6 +1345,12 @@ export const CategoriesDashboard: React.FC<{
       )}
 
       {/* Interactive Category Cards Dashboard Grid */}
+      {refreshing && categories.length > 0 && (
+        <PageLoadingBanner label="Memperbarui data kategori..." />
+      )}
+      {initialLoading && categories.length === 0 ? (
+        <PageLoadingSkeleton label="Memuat kategori..." count={6} />
+      ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleCategories.map((c) => {
           const isSelected = selectedCatName === c.name;
@@ -1451,6 +1465,7 @@ export const CategoriesDashboard: React.FC<{
           );
         })}
       </div>
+      )}
 
       {/* Auto-Categorization Rules Manager */}
       <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-5 shadow-sm">

@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Pencil, Plus, Target, Trash2 } from "lucide-re
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
@@ -78,13 +79,20 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
   const [err, setErr] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [pendingDeleteGoalId, setPendingDeleteGoalId] = useState<number | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const load = async () => {
+    if (goals.length === 0) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const items = await fetchGoals(filter, accountId);
       setGoals(items);
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal memuat goal.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -397,7 +405,12 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
         </div>
       )}
 
-      {goals.length === 0 ? (
+      {refreshing && goals.length > 0 && (
+        <PageLoadingBanner label="Memperbarui goal..." />
+      )}
+      {initialLoading && goals.length === 0 ? (
+        <PageLoadingSkeleton label="Memuat goal..." count={2} columnsClass="md:grid-cols-2" />
+      ) : goals.length === 0 ? (
         <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
           Belum ada goal pada tab {filter === "ONGOING" ? "ONGOING" : "ACHIEVE"}.
         </div>

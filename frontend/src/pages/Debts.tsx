@@ -13,6 +13,7 @@ import { BottomSheet } from "../components/BottomSheet";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
@@ -158,6 +159,8 @@ export const Debts: React.FC = () => {
   const [saving, setSaving] = useState(false);
   const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const selectedDebt = useMemo(
     () => items.find((d) => d.id === selectedDebtId) || null,
@@ -166,6 +169,8 @@ export const Debts: React.FC = () => {
 
   const loadDebts = async (ft = filterType) => {
     setError(null);
+    if (items.length === 0) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const q = ft === "ALL" ? "" : `?debt_type=${encodeURIComponent(ft)}`;
       const [res, wals] = await Promise.all([
@@ -179,6 +184,9 @@ export const Debts: React.FC = () => {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat hutang/piutang.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -1297,6 +1305,12 @@ export const Debts: React.FC = () => {
       )}
 
       {/* Clean Debt List (Reference Image 1) */}
+      {refreshing && items.length > 0 && (
+        <PageLoadingBanner label="Memperbarui hutang & cicilan..." />
+      )}
+      {initialLoading && items.length === 0 ? (
+        <PageLoadingSkeleton label="Memuat hutang & cicilan..." count={3} variant="list" />
+      ) : (
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {items.length === 0 ? (
           <div className="p-8 text-center text-sm text-slate-500">
@@ -1359,6 +1373,7 @@ export const Debts: React.FC = () => {
           <span>Tambah Debt</span>
         </button>
       </div>
+      )}
     </div>
   );
 };

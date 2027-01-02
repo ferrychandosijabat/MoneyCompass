@@ -28,6 +28,7 @@ import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import { notifyFeedback } from "../lib/feedback";
@@ -88,9 +89,13 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
 
   const [msg, setMsg] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadAll = async () => {
     setErr(null);
+    if (!dash) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const accQs = accountId !== null && accountId !== undefined ? `&account_id=${accountId}` : "";
       const txQs = accountId !== null && accountId !== undefined ? `?account_id=${accountId}` : "";
@@ -114,6 +119,9 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
       }
     } catch (e) {
       setErr(e instanceof Error ? e.message : "Gagal memuat modul Insights.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -568,6 +576,13 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
       )}
 
       {/* 1. Safe-to-Spend & Payday Runway */}
+      {refreshing && dash && (
+        <PageLoadingBanner label="Memperbarui insights..." />
+      )}
+      {initialLoading && !dash ? (
+        <PageLoadingSkeleton label="Memuat insights..." count={3} variant="list" />
+      ) : (
+      <>
       <div className="rounded-xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-teal-800">
@@ -812,6 +827,8 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
           ))}
         </div>
       </div>
+      </>
+      )}
 
       <ConfirmDialog
         open={pendingDeleteQuarantine !== null}

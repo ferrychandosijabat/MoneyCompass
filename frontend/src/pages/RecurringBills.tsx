@@ -5,6 +5,7 @@ import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { OptionSelect } from "../components/OptionSelect";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
 import {
@@ -104,9 +105,13 @@ export const RecurringBills: React.FC = () => {
   const remindDays = billDraft.remindDays;
   const [error, setError] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const loadBills = async () => {
     setError(null);
+    if (bills.length === 0) setInitialLoading(true);
+    else setRefreshing(true);
     const activeMonth = getTodayIsoLocal().slice(0, 7);
     try {
       const [res, wals, cRes] = await Promise.all([
@@ -133,6 +138,9 @@ export const RecurringBills: React.FC = () => {
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat tagihan.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -717,6 +725,12 @@ export const RecurringBills: React.FC = () => {
       )}
 
       {/* Bills / Income List */}
+      {refreshing && bills.length > 0 && (
+        <PageLoadingBanner label="Memperbarui tagihan rutin..." />
+      )}
+      {initialLoading && bills.length === 0 ? (
+        <PageLoadingSkeleton label="Memuat tagihan rutin..." count={4} columnsClass="md:grid-cols-2" />
+      ) : (
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {visibleBills.map((bill) => {
           const isInc = bill.bill_type === "INCOME";
@@ -792,6 +806,7 @@ export const RecurringBills: React.FC = () => {
           </div>
         )}
       </div>
+      )}
 
       <ConfirmDialog
         open={pendingDeleteBill !== null}

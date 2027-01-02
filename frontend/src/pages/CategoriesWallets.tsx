@@ -17,6 +17,7 @@ import {
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import {
   PeriodCustomModal,
   PeriodFilterBar,
@@ -68,6 +69,8 @@ export const CategoriesWallets: React.FC<{
   const [reviewMode] = useReviewMode();
   const [wallets, setWallets] = useState<WalletBalance[]>([]);
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
+  const [initialLoading, setInitialLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   // Selected wallet detail / transactions sub-page
   const [selectedWalletName, setSelectedWalletName] = useState<string | null>(null);
@@ -188,6 +191,8 @@ export const CategoriesWallets: React.FC<{
 
   const loadAll = async () => {
     setError(null);
+    if (wallets.length === 0) setInitialLoading(true);
+    else setRefreshing(true);
     try {
       const qs =
         accountId !== undefined && accountId !== null
@@ -203,6 +208,9 @@ export const CategoriesWallets: React.FC<{
       if (cRes) setCatDetails(cRes.details);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat data dompet.");
+    } finally {
+      setInitialLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -1417,6 +1425,12 @@ export const CategoriesWallets: React.FC<{
       )}
 
       {/* Interactive Wallet Cards Dashboard Grid */}
+      {refreshing && wallets.length > 0 && (
+        <PageLoadingBanner label="Memperbarui data dompet..." />
+      )}
+      {initialLoading && wallets.length === 0 ? (
+        <PageLoadingSkeleton label="Memuat dompet..." count={6} />
+      ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {wallets.map((w) => {
           const isSelected = selectedWalletName === w.name;
@@ -1528,6 +1542,7 @@ export const CategoriesWallets: React.FC<{
           );
         })}
       </div>
+      )}
 
       <ReorderListSheet
         open={reorderOpen}
