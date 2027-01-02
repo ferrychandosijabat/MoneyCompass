@@ -28,6 +28,7 @@ class BillCreateRequest(BaseModel):
     title: str
     category: str
     subcategory: str = ""
+    bill_type: str = "EXPENSE"
     wallet: str
     amount: float
     frequency: str = "MONTHLY"
@@ -42,6 +43,7 @@ class BillUpdateRequest(BaseModel):
     title: str | None = None
     category: str | None = None
     subcategory: str | None = None
+    bill_type: str | None = None
     wallet: str | None = None
     amount: float | None = None
     frequency: str | None = None
@@ -75,7 +77,8 @@ def get_bills(
     return {
         "items": items,
         "count": len(items),
-        "summary": get_bills_monthly_summary(month_key=month, reference_date=ref_dt),
+        "summary": get_bills_monthly_summary(month_key=month, reference_date=ref_dt, bill_type="EXPENSE"),
+        "summary_income": get_bills_monthly_summary(month_key=month, reference_date=ref_dt, bill_type="INCOME"),
         "categories": fetch_known_categories(include_transfer=False),
     }
 
@@ -97,7 +100,8 @@ def get_future_bills_preview(
 def create_bill(payload: BillCreateRequest) -> dict[str, Any]:
     try:
         data = payload.model_dump()
-        data["category"] = resolve_known_category(data["category"], tx_type="Expense")
+        tx_type = "Income" if str(data.get("bill_type") or "EXPENSE").upper() == "INCOME" else "Expense"
+        data["category"] = resolve_known_category(data["category"], tx_type=tx_type)
         item = create_recurring_bill(**data)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -109,8 +113,9 @@ def update_bill(bill_id: int, payload: BillUpdateRequest) -> dict[str, Any]:
     try:
         fields = payload.model_dump(exclude_none=True)
         if "category" in fields:
+            tx_type = "Income" if str(fields.get("bill_type") or "EXPENSE").upper() == "INCOME" else "Expense"
             fields["category"] = resolve_known_category(
-                str(fields["category"]), tx_type="Expense"
+                str(fields["category"]), tx_type=tx_type
             )
         updated = update_recurring_bill(bill_id, fields)
     except ValueError as exc:

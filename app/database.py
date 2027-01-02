@@ -548,13 +548,16 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 title TEXT NOT NULL,
                 category TEXT NOT NULL,
+                subcategory TEXT DEFAULT '',
+                bill_type TEXT DEFAULT 'EXPENSE',
                 wallet TEXT NOT NULL,
                 amount REAL NOT NULL CHECK(amount > 0),
-                frequency TEXT NOT NULL CHECK(frequency IN ('WEEKLY', 'MONTHLY', 'YEARLY')),
+                frequency TEXT NOT NULL CHECK(frequency IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')),
                 due_day INTEGER NOT NULL,
                 next_due_date DATE NOT NULL,
                 auto_remind_days INTEGER DEFAULT 3,
-                is_active BOOLEAN DEFAULT 1
+                is_active BOOLEAN DEFAULT 1,
+                future_preview_enabled BOOLEAN DEFAULT 1
             );
             CREATE INDEX IF NOT EXISTS idx_bills_due ON recurring_bills(next_due_date, is_active);
 
@@ -709,6 +712,49 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN future_preview_enabled BOOLEAN DEFAULT 1")
         if "subcategory" not in bill_cols:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN subcategory TEXT DEFAULT ''")
+        if "bill_type" not in bill_cols:
+            conn.execute("ALTER TABLE recurring_bills ADD COLUMN bill_type TEXT DEFAULT 'EXPENSE'")
+        bill_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='recurring_bills'"
+        ).fetchone()
+        if bill_sql_row and bill_sql_row[0] and "'DAILY'" not in str(bill_sql_row[0]):
+            conn.execute(
+                """
+                CREATE TABLE recurring_bills_new (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    title TEXT NOT NULL,
+                    category TEXT NOT NULL,
+                    subcategory TEXT DEFAULT '',
+                    bill_type TEXT DEFAULT 'EXPENSE',
+                    wallet TEXT NOT NULL,
+                    amount REAL NOT NULL CHECK(amount > 0),
+                    frequency TEXT NOT NULL CHECK(frequency IN ('DAILY', 'WEEKLY', 'MONTHLY', 'YEARLY')),
+                    due_day INTEGER NOT NULL,
+                    next_due_date DATE NOT NULL,
+                    auto_remind_days INTEGER DEFAULT 3,
+                    is_active BOOLEAN DEFAULT 1,
+                    future_preview_enabled BOOLEAN DEFAULT 1
+                )
+                """
+            )
+            conn.execute(
+                """
+                INSERT INTO recurring_bills_new (
+                    id, user_id, title, category, subcategory, bill_type, wallet, amount,
+                    frequency, due_day, next_due_date, auto_remind_days, is_active, future_preview_enabled
+                )
+                SELECT
+                    id, COALESCE(user_id, 1), title, category, COALESCE(subcategory, ''),
+                    COALESCE(bill_type, 'EXPENSE'), wallet, amount, frequency, due_day,
+                    next_due_date, COALESCE(auto_remind_days, 3), COALESCE(is_active, 1),
+                    COALESCE(future_preview_enabled, 1)
+                FROM recurring_bills
+                """
+            )
+            conn.execute("DROP TABLE recurring_bills")
+            conn.execute("ALTER TABLE recurring_bills_new RENAME TO recurring_bills")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_bills_due ON recurring_bills(next_due_date, is_active)")
 
         debt_cols = {r[1] for r in conn.execute("PRAGMA table_info(debts)").fetchall()}
         if "color" not in debt_cols:

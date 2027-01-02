@@ -222,9 +222,10 @@ export interface RecurringBill {
   title: string;
   category: string;
   subcategory?: string;
+  bill_type?: "EXPENSE" | "INCOME";
   wallet: string;
   amount: number;
-  frequency: "WEEKLY" | "MONTHLY" | "YEARLY";
+  frequency: "DAILY" | "WEEKLY" | "MONTHLY" | "YEARLY";
   due_day: number;
   next_due_date: string;
   auto_remind_days: number;
