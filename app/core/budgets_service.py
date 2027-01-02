@@ -8,7 +8,15 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
-from app.database import DEFAULT_DB_PATH, get_connection, get_current_user_id, init_db, round_money, to_decimal
+from app.database import (
+    DEFAULT_DB_PATH,
+    get_connection,
+    get_current_account_id,
+    get_current_user_id,
+    init_db,
+    round_money,
+    to_decimal,
+)
 
 
 def _normalize_targets(
@@ -128,11 +136,12 @@ def upsert_category_budget(
     clean_color = (color or "#0F766E").strip() or "#0F766E"
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         if budget_id is not None:
             existing = conn.execute(
-                "SELECT id FROM category_budgets WHERE id = ? AND user_id = ?",
-                (int(budget_id), uid),
+                "SELECT id FROM category_budgets WHERE id = ? AND user_id = ? AND COALESCE(account_id, 1) = ?",
+                (int(budget_id), uid, acc_id),
             ).fetchone()
             if existing is not None:
                 conn.execute(
@@ -141,7 +150,7 @@ def upsert_category_budget(
                     SET category = ?, subcategory = ?, targets_json = ?, month_key = ?,
                         limit_amount = ?, rollover_enabled = ?, name = ?, color = ?,
                         period = ?, day_of_month = ?, is_fix_spending = ?
-                    WHERE id = ? AND user_id = ?
+                    WHERE id = ? AND user_id = ? AND COALESCE(account_id, 1) = ?
                     """,
                     (
                         clean_cat,
@@ -157,6 +166,7 @@ def upsert_category_budget(
                         int(bool(is_fix_spending)),
                         int(budget_id),
                         uid,
+                        acc_id,
                     ),
                 )
                 row = conn.execute(
@@ -191,11 +201,11 @@ def upsert_category_budget(
         conn.execute(
             """
             INSERT INTO category_budgets (
-                user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
+                user_id, account_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
                 name, color, period, day_of_month, is_fix_spending
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, account_id, category, subcategory, month_key) DO UPDATE SET
                 targets_json = excluded.targets_json,
                 limit_amount = excluded.limit_amount,
                 rollover_enabled = excluded.rollover_enabled,
@@ -207,6 +217,7 @@ def upsert_category_budget(
             """,
             (
                 uid,
+                acc_id,
                 clean_cat,
                 clean_sub,
                 targets_json,
@@ -230,9 +241,9 @@ def upsert_category_budget(
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE user_id = ? AND category = ? AND COALESCE(subcategory, '') = ? AND month_key = ?
+            WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND category = ? AND COALESCE(subcategory, '') = ? AND month_key = ?
             """,
-            (uid, clean_cat, clean_sub, mk),
+            (uid, acc_id, clean_cat, clean_sub, mk),
         ).fetchone()
     return {
         "id": row["id"],
@@ -326,6 +337,7 @@ def get_monthly_budget_status(
     prev_mk = _previous_month_key(mk)
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         budget_rows = conn.execute(
             """
@@ -338,19 +350,19 @@ def get_monthly_budget_status(
                    COALESCE(is_fix_spending, 0) AS is_fix_spending,
                    COALESCE(sort_order, 0) AS sort_order
             FROM category_budgets
-            WHERE user_id = ? AND month_key = ?
+            WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND month_key = ?
             ORDER BY COALESCE(sort_order, 0) ASC, COALESCE(is_fix_spending, 0) ASC, category ASC, subcategory ASC
             """,
-            (uid, mk),
+            (uid, acc_id, mk),
         ).fetchall()
 
         prev_budget_rows = conn.execute(
             """
             SELECT category, COALESCE(subcategory, '') AS subcategory, limit_amount
             FROM category_budgets
-            WHERE user_id = ? AND month_key = ?
+            WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND month_key = ?
             """,
-            (uid, prev_mk),
+            (uid, acc_id, prev_mk),
         ).fetchall()
 
         curr_spend_rows = conn.execute(
@@ -358,9 +370,10 @@ def get_monthly_budget_status(
             SELECT category, COALESCE(subcategory, '') AS subcategory, SUM(ABS(amount)) AS total_spent
             FROM transactions
             WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
+              AND source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?)
             GROUP BY category, COALESCE(subcategory, '')
             """,
-            (uid, mk),
+            (uid, mk, uid, acc_id),
         ).fetchall()
 
         prev_spend_rows = conn.execute(
@@ -368,9 +381,10 @@ def get_monthly_budget_status(
             SELECT category, COALESCE(subcategory, '') AS subcategory, SUM(ABS(amount)) AS total_spent
             FROM transactions
             WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
+              AND source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?)
             GROUP BY category, COALESCE(subcategory, '')
             """,
-            (uid, prev_mk),
+            (uid, prev_mk, uid, acc_id),
         ).fetchall()
 
     curr_spend_cat: dict[str, Decimal] = {}
@@ -529,6 +543,7 @@ def copy_previous_month_budgets(
     prev_mk = _previous_month_key(mk)
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         prev_rows = conn.execute(
             """
@@ -541,17 +556,17 @@ def copy_previous_month_budgets(
                    COALESCE(is_fix_spending, 0) AS is_fix_spending,
                    COALESCE(sort_order, 0) AS sort_order
             FROM category_budgets
-            WHERE user_id = ? AND month_key = ?
+            WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND month_key = ?
             ORDER BY COALESCE(sort_order, 0) ASC, category ASC, subcategory ASC
             """,
-            (uid, prev_mk),
+            (uid, acc_id, prev_mk),
         ).fetchall()
 
         existing_keys = {
             (str(r["category"]), str(r["subcategory"] or ""))
             for r in conn.execute(
-                "SELECT category, COALESCE(subcategory, '') AS subcategory FROM category_budgets WHERE user_id = ? AND month_key = ?",
-                (uid, mk),
+                "SELECT category, COALESCE(subcategory, '') AS subcategory FROM category_budgets WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND month_key = ?",
+                (uid, acc_id, mk),
             ).fetchall()
         }
 
@@ -574,11 +589,11 @@ def copy_previous_month_budgets(
             conn.execute(
                 """
                 INSERT INTO category_budgets (
-                    user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
+                    user_id, account_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
                     name, color, period, day_of_month, is_fix_spending, sort_order
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, account_id, category, subcategory, month_key) DO UPDATE SET
                     targets_json = excluded.targets_json,
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled,
@@ -591,6 +606,7 @@ def copy_previous_month_budgets(
                 """,
                 (
                     uid,
+                    acc_id,
                     cat,
                     sub,
                     tgt_json,

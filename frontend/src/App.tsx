@@ -10,6 +10,7 @@ import {
   EyeOff,
   HandCoins,
   LayoutDashboard,
+  Loader2,
   Moon,
   PieChart,
   Plus,
@@ -34,7 +35,9 @@ import {
   currentMonthKey,
   fetchAccounts,
   fetchPreferences,
+  getApiActiveAccountId,
   Preferences,
+  setApiActiveAccountId,
   TransactionRow,
 } from "./lib/api";
 import { flushOfflineQueue, getOfflineQueue } from "./lib/offlineQueue";
@@ -122,7 +125,10 @@ function AppShell() {
   const [tab, setTab] = useState<string>("dashboard");
   const [monthKey, setMonthKey] = useState<string>(() => currentMonthKey());
   const [accounts, setAccounts] = useState<AccountItem[]>([]);
-  const [activeAccountId, setActiveAccountId] = useState<number | null>(null);
+  const [activeAccountId, setActiveAccountId] = useState<number | null>(() =>
+    getApiActiveAccountId()
+  );
+  const [switchingAccountName, setSwitchingAccountName] = useState<string | null>(null);
   const [accMenuOpen, setAccMenuOpen] = useState(false);
   const [addingAccount, setAddingAccount] = useState(false);
   const [newAccName, setNewAccName] = useState("");
@@ -280,7 +286,11 @@ function AppShell() {
       setAccounts(accs);
       if (accs.length > 0) {
         const defAcc = accs.find((a) => a.is_default) || accs[0];
-        setActiveAccountId((prev) => (prev !== null && accs.some((a) => a.id === prev) ? prev : defAcc.id));
+        setActiveAccountId((prev) => {
+          const nextId = prev !== null && accs.some((a) => a.id === prev) ? prev : defAcc.id;
+          setApiActiveAccountId(nextId);
+          return nextId;
+        });
       }
       setPreferences(prefs);
       if (prefs.accent_color) {
@@ -423,7 +433,15 @@ function AppShell() {
       const next = await createAccountApi(clean);
       setAccounts(next);
       const created = next.find((a) => a.name.toLowerCase() === clean.toLowerCase());
-      if (created) setActiveAccountId(created.id);
+      if (created) {
+        setSwitchingAccountName(created.name);
+        clearSwrCache();
+        setApiActiveAccountId(created.id);
+        setActiveAccountId(created.id);
+        setTxView(null);
+        setTxRefreshToken((n) => n + 1);
+        window.setTimeout(() => setSwitchingAccountName(null), 450);
+      }
       setNewAccName("");
       setAddingAccount(false);
       setAccMenuOpen(false);
@@ -781,9 +799,16 @@ function AppShell() {
                                 key={a.id}
                                 type="button"
                                 onClick={() => {
-                                  setActiveAccountId(a.id);
                                   setAccMenuOpen(false);
                                   setAddingAccount(false);
+                                  if (a.id === activeAccountId) return;
+                                  setSwitchingAccountName(a.name);
+                                  clearSwrCache();
+                                  setApiActiveAccountId(a.id);
+                                  setActiveAccountId(a.id);
+                                  setTxView(null);
+                                  setTxRefreshToken((n) => n + 1);
+                                  window.setTimeout(() => setSwitchingAccountName(null), 450);
                                 }}
                                 className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-2 text-left text-xs font-semibold ${
                                   isActive
@@ -969,6 +994,21 @@ function AppShell() {
       </header>
 
       <FeedbackHost />
+      {switchingAccountName && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/55 px-6 backdrop-blur-[2px]"
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex w-full max-w-xs flex-col items-center gap-3 rounded-2xl border border-slate-200 bg-white px-5 py-6 text-center shadow-2xl">
+            <Loader2 className="h-7 w-7 animate-spin text-teal-600" />
+            <div className="space-y-0.5">
+              <div className="text-sm font-bold text-slate-900">Mengganti Akun...</div>
+              <div className="truncate text-xs text-slate-500">{switchingAccountName}</div>
+            </div>
+          </div>
+        </div>
+      )}
 
       <main className="mx-auto max-w-7xl px-4 pb-24 pt-5 md:py-6">
         <React.Suspense
@@ -991,7 +1031,7 @@ function AppShell() {
             }}
           />
         )}
-        <div className={txView ? "hidden" : undefined}>
+        <div key={activeAccountId ?? "default"} className={txView ? "hidden" : undefined}>
         {tab === "dashboard" && (
           <Dashboard
             onNavigate={setTab}

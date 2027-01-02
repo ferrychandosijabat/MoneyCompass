@@ -172,6 +172,7 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS category_budgets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL DEFAULT 1,
+        account_id INTEGER NOT NULL DEFAULT 1,
         category TEXT NOT NULL,
         subcategory TEXT DEFAULT '',
         targets_json TEXT DEFAULT '',
@@ -184,12 +185,13 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         day_of_month INTEGER DEFAULT 1,
         is_fix_spending BOOLEAN DEFAULT 0,
         sort_order INTEGER DEFAULT 0,
-        UNIQUE(user_id, category, subcategory, month_key)
+        UNIQUE(user_id, account_id, category, subcategory, month_key)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS recurring_bills (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL DEFAULT 1,
         title TEXT NOT NULL,
         category TEXT NOT NULL,
         subcategory TEXT DEFAULT '',
@@ -206,6 +208,7 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS debts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL DEFAULT 1,
         title TEXT NOT NULL,
         counterparty TEXT,
         debt_type TEXT NOT NULL,
@@ -232,6 +235,7 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS quarantined_items (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        account_id INTEGER NOT NULL DEFAULT 1,
         title TEXT NOT NULL,
         amount REAL NOT NULL,
         category TEXT NOT NULL,
@@ -289,13 +293,17 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("category_budgets", "subcategory", "TEXT DEFAULT ''"),
     ("category_budgets", "targets_json", "TEXT DEFAULT ''"),
     ("category_budgets", "sort_order", "INTEGER DEFAULT 0"),
+    ("category_budgets", "account_id", "INTEGER NOT NULL DEFAULT 1"),
     ("recurring_bills", "future_preview_enabled", "BOOLEAN DEFAULT 1"),
     ("recurring_bills", "subcategory", "TEXT DEFAULT ''"),
     ("recurring_bills", "bill_type", "TEXT DEFAULT 'EXPENSE'"),
+    ("recurring_bills", "account_id", "INTEGER NOT NULL DEFAULT 1"),
     ("quarantined_items", "subcategory", "TEXT DEFAULT ''"),
+    ("quarantined_items", "account_id", "INTEGER NOT NULL DEFAULT 1"),
     ("debts", "color", "TEXT DEFAULT '#0F766E'"),
     ("debts", "donot_use_wallet", "BOOLEAN DEFAULT 0"),
     ("debts", "installment_months", "INTEGER DEFAULT NULL"),
+    ("debts", "account_id", "INTEGER NOT NULL DEFAULT 1"),
     ("accounts", "user_id", "INTEGER NOT NULL DEFAULT 1"),
     ("wallets", "user_id", "INTEGER NOT NULL DEFAULT 1"),
     ("categories", "user_id", "INTEGER NOT NULL DEFAULT 1"),
@@ -533,7 +541,7 @@ def _ensure_remote_turso_schema() -> None:
     needs_unique_rebuild = "user_id" not in existing_cols_by_table.get("wallets", set())
     needs_budget_sub_rebuild = (
         bool(budget_ddl)
-        and "UNIQUE(user_id, category, subcategory, month_key)" not in budget_ddl
+        and "UNIQUE(user_id, account_id, category, subcategory, month_key)" not in budget_ddl
     )
     for tbl, col, col_def in CLOUD_ALTER_MIGRATIONS:
         if tbl == "category_budgets" and (needs_unique_rebuild or needs_budget_sub_rebuild):
@@ -568,12 +576,13 @@ def _ensure_remote_turso_schema() -> None:
     if needs_unique_rebuild or needs_budget_sub_rebuild:
         b_cols = existing_cols_by_table.get("category_budgets", set())
         uid_expr = "COALESCE(user_id, 1)" if "user_id" in b_cols else "1"
+        acc_expr = "COALESCE(account_id, 1)" if "account_id" in b_cols else "1"
         sub_expr = "COALESCE(subcategory, '')" if "subcategory" in b_cols else "''"
         tgt_expr = "COALESCE(targets_json, '')" if "targets_json" in b_cols else "''"
         ord_expr = "COALESCE(sort_order, 0)" if "sort_order" in b_cols else "0"
         budget_rebuild_sqls = (
-            "CREATE TABLE IF NOT EXISTS category_budgets_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, subcategory TEXT DEFAULT '', targets_json TEXT DEFAULT '', month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, category, subcategory, month_key))",
-            f"INSERT OR IGNORE INTO category_budgets_v6 (id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending, sort_order) SELECT id, {uid_expr}, category, {sub_expr}, {tgt_expr}, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0), {ord_expr} FROM category_budgets",
+            "CREATE TABLE IF NOT EXISTS category_budgets_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, account_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, subcategory TEXT DEFAULT '', targets_json TEXT DEFAULT '', month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, account_id, category, subcategory, month_key))",
+            f"INSERT OR IGNORE INTO category_budgets_v6 (id, user_id, account_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending, sort_order) SELECT id, {uid_expr}, {acc_expr}, category, {sub_expr}, {tgt_expr}, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0), {ord_expr} FROM category_budgets",
             "DROP TABLE category_budgets",
             "ALTER TABLE category_budgets_v6 RENAME TO category_budgets",
         )

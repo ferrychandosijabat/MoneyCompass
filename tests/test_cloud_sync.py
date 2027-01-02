@@ -315,7 +315,7 @@ def test_turso_budget_subcategories_multitarget_and_migration(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'"
             ).fetchone()[0]
         )
-        assert "UNIQUE(user_id, category, subcategory, month_key)" in ddl
+        assert "UNIQUE(user_id, account_id, category, subcategory, month_key)" in ddl
 
         # Create Im3 (single subcategory), Makan (2 subcategories), Jajan (1 sibling subcategory)
         b_im3 = upsert_category_budget(

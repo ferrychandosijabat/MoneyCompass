@@ -32,7 +32,12 @@ from app.cloud_sync import (
     pull_from_turso,
     push_to_turso,
 )
-from app.database import get_sqlite_pragmas, init_db
+from app.database import (
+    get_sqlite_pragmas,
+    init_db,
+    reset_current_account_id,
+    set_current_account_id,
+)
 
 ROOT_DIR = Path(__file__).resolve().parent.parent.parent
 FRONTEND_DIST = ROOT_DIR / "frontend" / "dist"
@@ -75,17 +80,25 @@ app = FastAPI(
 
 @app.middleware("http")
 async def serverless_bootstrap_middleware(request: Request, call_next):
-    if request.url.path.startswith("/api/"):
-        if os.environ.get("VERCEL"):
-            _ensure_bootstrapped()
-        if is_turso_configured() and request.url.path != "/api/health":
-            _ensure_bootstrapped()
-            is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
-            try:
-                ensure_fresh_from_turso(force_check=is_write)
-            except Exception:
-                pass
-    return await call_next(request)
+    raw_acc = request.headers.get("x-account-id", "").strip()
+    acc_token = None
+    if raw_acc.isdigit() and int(raw_acc) > 0:
+        acc_token = set_current_account_id(int(raw_acc))
+    try:
+        if request.url.path.startswith("/api/"):
+            if os.environ.get("VERCEL"):
+                _ensure_bootstrapped()
+            if is_turso_configured() and request.url.path != "/api/health":
+                _ensure_bootstrapped()
+                is_write = request.method in ("POST", "PUT", "PATCH", "DELETE")
+                try:
+                    ensure_fresh_from_turso(force_check=is_write)
+                except Exception:
+                    pass
+        return await call_next(request)
+    finally:
+        if acc_token is not None:
+            reset_current_account_id(acc_token)
 
 def _build_allowed_origins() -> list[str]:
     origins = [

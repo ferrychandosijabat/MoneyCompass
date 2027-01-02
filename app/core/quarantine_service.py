@@ -11,6 +11,7 @@ from app.database import (
     DEFAULT_DB_PATH,
     compute_fingerprint,
     get_connection,
+    get_current_account_id,
     get_current_user_id,
     init_db,
     round_money,
@@ -76,13 +77,14 @@ def create_quarantined_item(
     cool_str = target_dt.strftime("%Y-%m-%d %H:%M:%S")
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
-            INSERT INTO quarantined_items (user_id, title, amount, category, subcategory, wallet, cool_off_until, status)
-            VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')
+            INSERT INTO quarantined_items (user_id, account_id, title, amount, category, subcategory, wallet, cool_off_until, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING')
             """,
-            (uid, clean_title, amt, clean_cat, (subcategory or "").strip(), clean_wallet, cool_str),
+            (uid, acc_id, clean_title, amt, clean_cat, (subcategory or "").strip(), clean_wallet, cool_str),
         )
         row = conn.execute(
             "SELECT * FROM quarantined_items WHERE id = ?", (cur.lastrowid,)
@@ -98,9 +100,13 @@ def list_quarantined_items(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     now = datetime.now()
     sql = "SELECT * FROM quarantined_items WHERE user_id = ?"
     params: list[Any] = [uid]
+    if acc_id is not None:
+        sql += " AND COALESCE(account_id, 1) = ?"
+        params.append(acc_id)
     if status and status != "ALL":
         sql += " AND status = ?"
         params.append(status.upper())

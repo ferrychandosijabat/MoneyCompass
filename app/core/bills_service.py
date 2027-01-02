@@ -9,7 +9,14 @@ from pathlib import Path
 from typing import Any
 
 from app.core.debts_service import apply_debt_payment_in_tx
-from app.database import DEFAULT_DB_PATH, compute_fingerprint, get_connection, get_current_user_id, init_db
+from app.database import (
+    DEFAULT_DB_PATH,
+    compute_fingerprint,
+    get_connection,
+    get_current_account_id,
+    get_current_user_id,
+    init_db,
+)
 
 VALID_FREQUENCIES = ("DAILY", "WEEKLY", "MONTHLY", "YEARLY")
 VALID_BILL_TYPES = ("EXPENSE", "INCOME")
@@ -108,16 +115,18 @@ def create_recurring_bill(
     date.fromisoformat(due_iso)
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
             INSERT INTO recurring_bills (
-                user_id, title, category, subcategory, bill_type, wallet, amount, frequency, due_day,
+                user_id, account_id, title, category, subcategory, bill_type, wallet, amount, frequency, due_day,
                 next_due_date, auto_remind_days, is_active, future_preview_enabled
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
+                acc_id,
                 title.strip(),
                 category.strip(),
                 (subcategory or "").strip(),
@@ -211,13 +220,18 @@ def list_recurring_bills(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     ref_d = reference_date or date.today()
     sql = "SELECT * FROM recurring_bills WHERE user_id = ?"
+    params: list[Any] = [uid]
+    if acc_id is not None:
+        sql += " AND COALESCE(account_id, 1) = ?"
+        params.append(acc_id)
     if active_only:
         sql += " AND is_active = 1"
     sql += " ORDER BY next_due_date ASC, id ASC"
     with get_connection(resolved) as conn:
-        rows = conn.execute(sql, (uid,)).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     return [_annotate_bill(r, ref_d) for r in rows]
 
 

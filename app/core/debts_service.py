@@ -13,6 +13,7 @@ from app.database import (
     DEFAULT_DB_PATH,
     compute_fingerprint,
     get_connection,
+    get_current_account_id,
     get_current_user_id,
     init_db,
     round_money,
@@ -140,17 +141,19 @@ def create_debt(
     clean_color = (color or "#0F766E").strip() or "#0F766E"
     ts_created = (created_at or "").strip() or datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
             INSERT INTO debts (
-                user_id, title, counterparty, debt_type, principal_amount,
+                user_id, account_id, title, counterparty, debt_type, principal_amount,
                 remaining_amount, due_date, status, memo, color, donot_use_wallet,
                 installment_months, created_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 uid,
+                acc_id,
                 title.strip(),
                 (counterparty or "").strip(),
                 dtype,
@@ -267,8 +270,12 @@ def list_debts(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     clauses: list[str] = ["user_id = ?"]
     params: list[Any] = [uid]
+    if acc_id is not None:
+        clauses.append("COALESCE(account_id, 1) = ?")
+        params.append(acc_id)
     if debt_type and debt_type != "ALL":
         clauses.append("debt_type = ?")
         params.append(debt_type)

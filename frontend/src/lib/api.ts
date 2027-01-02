@@ -763,6 +763,33 @@ export async function deleteWallet(walletId: number): Promise<{ deleted: boolean
   });
 }
 
+let _activeAccountId: number | null = (() => {
+  try {
+    const raw = localStorage.getItem("mc_active_account_id");
+    const parsed = raw ? Number(raw) : NaN;
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
+})();
+
+export function setApiActiveAccountId(accountId: number | null): void {
+  _activeAccountId = accountId && accountId > 0 ? accountId : null;
+  try {
+    if (_activeAccountId) {
+      localStorage.setItem("mc_active_account_id", String(_activeAccountId));
+    } else {
+      localStorage.removeItem("mc_active_account_id");
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function getApiActiveAccountId(): number | null {
+  return _activeAccountId;
+}
+
 export async function apiFetch<T>(
   path: string,
   options: RequestInit & { skipGlobalLoading?: boolean } = {}
@@ -775,6 +802,9 @@ export async function apiFetch<T>(
   const savedTok = localStorage.getItem("lokafin_token");
   if (savedTok && !headers.has("X-LokaFin-Token")) {
     headers.set("X-LokaFin-Token", savedTok);
+  }
+  if (_activeAccountId && !headers.has("X-Account-Id")) {
+    headers.set("X-Account-Id", String(_activeAccountId));
   }
 
   const method = (fetchOptions.method || "GET").toUpperCase();

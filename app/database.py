@@ -23,6 +23,7 @@ def _validate_max_len(value: str, max_len: int, label: str) -> None:
         raise ValueError(f"{label} maksimal {max_len} karakter.")
 
 _CURRENT_USER_ID: ContextVar[int] = ContextVar("current_user_id", default=1)
+_CURRENT_ACCOUNT_ID: ContextVar[int | None] = ContextVar("current_account_id", default=None)
 
 
 def get_current_user_id() -> int:
@@ -38,6 +39,22 @@ def set_current_user_id(user_id: int) -> Token[int]:
 def reset_current_user_id(token: Token[int]) -> None:
     """Restore previous user_id context."""
     _CURRENT_USER_ID.reset(token)
+
+
+def get_current_account_id() -> int | None:
+    """Return the active account_id for the current request/context (None = unscoped)."""
+    val = _CURRENT_ACCOUNT_ID.get()
+    return int(val) if val is not None else None
+
+
+def set_current_account_id(account_id: int | None) -> Token[int | None]:
+    """Bind active account_id to the current request/context."""
+    return _CURRENT_ACCOUNT_ID.set(int(account_id) if account_id is not None else None)
+
+
+def reset_current_account_id(token: Token[int | None]) -> None:
+    """Restore previous account_id context."""
+    _CURRENT_ACCOUNT_ID.reset(token)
 
 DEFAULT_PREFERENCES: dict[str, str] = {
     "carry_over": "0",
@@ -711,8 +728,9 @@ def init_db(db_path: Path | str | None = None) -> Path:
         budget_sql_row = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'"
         ).fetchone()
-        if budget_sql_row and budget_sql_row[0] and "UNIQUE(user_id, category, subcategory, month_key)" not in str(budget_sql_row[0]):
+        if budget_sql_row and budget_sql_row[0] and "UNIQUE(user_id, account_id, category, subcategory, month_key)" not in str(budget_sql_row[0]):
             b_uid_expr = "COALESCE(user_id, 1)" if "user_id" in budget_cols else "1"
+            b_acc_expr = "COALESCE(account_id, 1)" if "account_id" in budget_cols else "1"
             b_tgt_expr = "COALESCE(targets_json, '')" if "targets_json" in budget_cols else "''"
             b_ord_expr = "COALESCE(sort_order, 0)" if "sort_order" in budget_cols else "0"
             conn.execute(
@@ -720,6 +738,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 CREATE TABLE category_budgets_sub (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
                     category TEXT NOT NULL,
                     subcategory TEXT DEFAULT '',
                     targets_json TEXT DEFAULT '',
@@ -732,18 +751,18 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     day_of_month INTEGER DEFAULT 1,
                     is_fix_spending BOOLEAN DEFAULT 0,
                     sort_order INTEGER DEFAULT 0,
-                    UNIQUE(user_id, category, subcategory, month_key)
+                    UNIQUE(user_id, account_id, category, subcategory, month_key)
                 )
                 """
             )
             conn.execute(
                 f"""
                 INSERT OR IGNORE INTO category_budgets_sub (
-                    id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
+                    id, user_id, account_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
                     name, color, period, day_of_month, is_fix_spending, sort_order
                 )
                 SELECT
-                    id, {b_uid_expr}, category, COALESCE(subcategory, ''), {b_tgt_expr}, month_key,
+                    id, {b_uid_expr}, {b_acc_expr}, category, COALESCE(subcategory, ''), {b_tgt_expr}, month_key,
                     limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''),
                     COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
                     COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0), {b_ord_expr}
@@ -757,12 +776,16 @@ def init_db(db_path: Path | str | None = None) -> Path:
         q_cols = {r[1] for r in conn.execute("PRAGMA table_info(quarantined_items)").fetchall()}
         if "subcategory" not in q_cols:
             conn.execute("ALTER TABLE quarantined_items ADD COLUMN subcategory TEXT DEFAULT ''")
+        if "account_id" not in q_cols:
+            conn.execute("ALTER TABLE quarantined_items ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
 
         budget_cols_after = {r[1] for r in conn.execute("PRAGMA table_info(category_budgets)").fetchall()}
         if "targets_json" not in budget_cols_after:
             conn.execute("ALTER TABLE category_budgets ADD COLUMN targets_json TEXT DEFAULT ''")
         if "sort_order" not in budget_cols_after:
             conn.execute("ALTER TABLE category_budgets ADD COLUMN sort_order INTEGER DEFAULT 0")
+        if "account_id" not in budget_cols_after:
+            conn.execute("ALTER TABLE category_budgets ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
 
         bill_cols = {r[1] for r in conn.execute("PRAGMA table_info(recurring_bills)").fetchall()}
         if "future_preview_enabled" not in bill_cols:
@@ -771,6 +794,12 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN subcategory TEXT DEFAULT ''")
         if "bill_type" not in bill_cols:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN bill_type TEXT DEFAULT 'EXPENSE'")
+        if "account_id" not in bill_cols:
+            conn.execute("ALTER TABLE recurring_bills ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+
+        debt_cols_acc = {r[1] for r in conn.execute("PRAGMA table_info(debts)").fetchall()}
+        if "account_id" not in debt_cols_acc:
+            conn.execute("ALTER TABLE debts ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
         bill_sql_row = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='recurring_bills'"
         ).fetchone()
@@ -964,6 +993,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 CREATE TABLE IF NOT EXISTS category_budgets_v5 (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
                     category TEXT NOT NULL,
                     subcategory TEXT DEFAULT '',
                     targets_json TEXT DEFAULT '',
@@ -976,14 +1006,14 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     day_of_month INTEGER DEFAULT 1,
                     is_fix_spending BOOLEAN DEFAULT 0,
                     sort_order INTEGER DEFAULT 0,
-                    UNIQUE(user_id, category, subcategory, month_key)
+                    UNIQUE(user_id, account_id, category, subcategory, month_key)
                 );
                 INSERT INTO category_budgets_v5 (
-                    id, user_id, category, subcategory, targets_json, month_key,
+                    id, user_id, account_id, category, subcategory, targets_json, month_key,
                     limit_amount, rollover_enabled, name, color, period, day_of_month,
                     is_fix_spending, sort_order
                 )
-                SELECT id, COALESCE(user_id, 1), category, COALESCE(subcategory, ''),
+                SELECT id, COALESCE(user_id, 1), COALESCE(account_id, 1), category, COALESCE(subcategory, ''),
                        COALESCE(targets_json, ''), month_key, limit_amount,
                        COALESCE(rollover_enabled, 0), COALESCE(name, ''),
                        COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),

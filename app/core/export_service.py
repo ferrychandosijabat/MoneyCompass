@@ -259,14 +259,15 @@ def restore_json_snapshot(
                 continue
             conn.execute(
                 """
-                INSERT INTO category_budgets (user_id, category, subcategory, month_key, limit_amount, rollover_enabled)
-                VALUES (?, ?, ?, ?, ?, ?)
-                ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
+                INSERT INTO category_budgets (user_id, account_id, category, subcategory, month_key, limit_amount, rollover_enabled)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, account_id, category, subcategory, month_key) DO UPDATE SET
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled
                 """,
                 (
                     uid,
+                    int(b.get("account_id") or 1),
                     str(b["category"]),
                     str(b.get("subcategory") or ""),
                     str(b["month_key"]),
