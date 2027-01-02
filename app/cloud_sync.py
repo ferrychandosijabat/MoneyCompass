@@ -740,7 +740,7 @@ def ensure_fresh_from_turso(
     db_path: Path | str | None = None,
     *,
     force_check: bool = False,
-    min_check_interval_sec: float = 3.0,
+    min_check_interval_sec: float = 15.0,
 ) -> dict[str, Any]:
     """Check remote sync revision and pull changes if another warm instance wrote to Turso."""
     if not is_turso_configured():

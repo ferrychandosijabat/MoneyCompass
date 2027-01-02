@@ -207,6 +207,7 @@ def get_dashboard(
     start_dt: str | None = Query(default=None),
     end_dt: str | None = Query(default=None),
     account_id: int | None = Query(default=None),
+    lite: bool = Query(default=False),
 ) -> dict[str, Any]:
     all_tx = fetch_transactions(account_id=account_id)
     if all_tx:
@@ -220,15 +221,35 @@ def get_dashboard(
         start_dt=s_dt, end_dt=e_dt, wallet=wallet, account_id=account_id
     )
     summary = get_cashflow_summary(filtered_tx, wallet_filter=wallet)
-    ts_df = get_time_series_cashflow(filtered_tx, granularity=granularity, wallet_filter=wallet)
-    cat_df = get_expense_by_category(filtered_tx, wallet_filter=wallet)
     wallet_balances, total_combined = get_wallet_balances(
         active_only=True, account_id=account_id
     )
-
     active_month = month_key or anchor_date.strftime("%Y-%m")
-    budget_status = get_monthly_budget_status(active_month)
     upcoming_bills = get_upcoming_bills(reference_date=date.today())
+
+    if lite:
+        return {
+            "period": period,
+            "wallet": wallet,
+            "month_key": active_month,
+            "total_transactions_db": len(all_tx),
+            "filtered_count": len(filtered_tx),
+            "summary": summary,
+            "total_combined_balance": total_combined,
+            "wallet_balances": wallet_balances,
+            "time_series": [],
+            "expense_by_category": [],
+            "budget_status": None,
+            "upcoming_bills": upcoming_bills,
+            "debts_summary": None,
+            "categories": [],
+            "category_styles": fetch_category_styles(),
+            "lan_hint": "",
+        }
+
+    ts_df = get_time_series_cashflow(filtered_tx, granularity=granularity, wallet_filter=wallet)
+    cat_df = get_expense_by_category(filtered_tx, wallet_filter=wallet)
+    budget_status = get_monthly_budget_status(active_month)
     debts_summary = get_debts_summary()
 
     return {

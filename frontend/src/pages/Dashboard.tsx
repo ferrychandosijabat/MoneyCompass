@@ -21,6 +21,7 @@ import {
   Preferences,
   TransactionRow,
 } from "../lib/api";
+import { readSwrCache, writeSwrCache } from "../lib/swrCache";
 
 const STATUS_BADGE: Record<string, string> = {
   OVERDUE: "bg-red-100 text-red-800 border-red-300",
@@ -71,15 +72,32 @@ export const Dashboard: React.FC<Props> = ({
   const dateLocale = preferences?.language === "en" ? "en-US" : "id-ID";
 
   const loadAll = async (override?: { search?: string; type?: string }) => {
-    setLoading(true);
     setError(null);
+    const effectiveType = override?.type ?? filterType;
+    const effectiveSearch = override?.search ?? searchMemo;
+    const isUnfiltered = effectiveType === "Semua" && !effectiveSearch.trim();
+    const cacheKey = `dash_${accountId ?? "all"}_${periodMode}_${activeMonth}`;
+
+    if (isUnfiltered) {
+      const cached = readSwrCache<{
+        dash: DashboardPayload;
+        txs: TransactionRow[];
+        overview: MonthlyOverview | null;
+      }>(cacheKey);
+      if (cached) {
+        setData(cached.dash);
+        setTransactions(cached.txs);
+        setMonthOverview(cached.overview);
+      }
+    }
+
+    setLoading(true);
     try {
-      const effectiveType = override?.type ?? filterType;
-      const effectiveSearch = override?.search ?? searchMemo;
       const dashParams = new URLSearchParams({
         period: periodMode === "All" ? "Semua" : "Bulan Ini",
         month_key: activeMonth,
         wallet,
+        lite: "true",
       });
       if (periodWindow.startDt && periodWindow.endDt) {
         dashParams.set("start_dt", periodWindow.startDt);
@@ -111,6 +129,9 @@ export const Dashboard: React.FC<Props> = ({
       setData(dash);
       setTransactions(txRes.items);
       setMonthOverview(overview);
+      if (isUnfiltered) {
+        writeSwrCache(cacheKey, { dash, txs: txRes.items, overview });
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat dashboard.");
     } finally {
@@ -166,8 +187,19 @@ export const Dashboard: React.FC<Props> = ({
 
   if (loading && !data) {
     return (
-      <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-slate-600">
-        Memuat...
+      <div className="space-y-4">
+        <div className="h-12 animate-pulse rounded-xl border border-slate-200 bg-white" />
+        <div className="space-y-3 rounded-xl border border-slate-200 bg-white p-4">
+          <div className="h-4 w-28 animate-pulse rounded bg-slate-200" />
+          <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+          <div className="h-4 w-full animate-pulse rounded bg-slate-100" />
+          <div className="h-5 w-2/3 animate-pulse rounded bg-slate-200" />
+        </div>
+        <div className="space-y-2 rounded-2xl border border-slate-200 bg-white p-4">
+          <div className="h-10 w-full animate-pulse rounded-xl bg-slate-100" />
+          <div className="h-12 w-full animate-pulse rounded-xl bg-slate-100" />
+          <div className="h-12 w-full animate-pulse rounded-xl bg-slate-100" />
+        </div>
       </div>
     );
   }

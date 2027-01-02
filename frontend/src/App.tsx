@@ -39,6 +39,7 @@ import {
 } from "./lib/api";
 import { flushOfflineQueue, getOfflineQueue } from "./lib/offlineQueue";
 import { useReviewMode } from "./lib/reviewMode";
+import { clearSwrCache, readSwrCache, writeSwrCache } from "./lib/swrCache";
 import { ThemeProvider, useTheme } from "./lib/theme";
 import { Dashboard } from "./pages/Dashboard";
 import type { AuthState } from "./pages/Account";
@@ -260,8 +261,22 @@ function AppShell() {
   };
 
   const loadWorkspaceMeta = async () => {
+    const cachedAccs = readSwrCache<AccountItem[]>("meta_accounts");
+    if (cachedAccs && cachedAccs.length > 0) {
+      setAccounts((prev) => (prev.length > 0 ? prev : cachedAccs));
+      const defCached = cachedAccs.find((a) => a.is_default) || cachedAccs[0];
+      setActiveAccountId((prev) =>
+        prev !== null && cachedAccs.some((a) => a.id === prev) ? prev : defCached.id
+      );
+    }
+    const cachedPrefs = readSwrCache<Preferences>("meta_prefs");
+    if (cachedPrefs) {
+      setPreferences((prev) => prev || cachedPrefs);
+    }
     try {
       const [accs, prefs] = await Promise.all([fetchAccounts(), fetchPreferences()]);
+      writeSwrCache("meta_accounts", accs);
+      writeSwrCache("meta_prefs", prefs);
       setAccounts(accs);
       if (accs.length > 0) {
         const defAcc = accs.find((a) => a.is_default) || accs[0];
@@ -481,6 +496,7 @@ function AppShell() {
 
   const handleLogout = async () => {
     localStorage.removeItem("lokafin_token");
+    clearSwrCache();
     await apiFetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     await checkAuth();
   };
@@ -1063,6 +1079,7 @@ function AppShell() {
             currentUsername={authState.current_user?.display_name || authState.current_user?.username}
             onLogout={handleLogout}
             onDataReset={async () => {
+              clearSwrCache();
               setTxRefreshToken((n) => n + 1);
               await loadWorkspaceMeta();
             }}
