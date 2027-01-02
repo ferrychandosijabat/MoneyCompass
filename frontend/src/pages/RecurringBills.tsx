@@ -626,10 +626,16 @@ export const RecurringBills: React.FC = () => {
     );
   }
 
-  const visibleBills = bills.filter(
-    (b) => (b.bill_type === "INCOME" ? "INCOME" : "EXPENSE") === activeTab
-  );
   const activeSummary = activeTab === "INCOME" ? summaryIncome : summary;
+  const paidIds = new Set(activeSummary?.paid_bill_ids || []);
+  const visibleBills = bills
+    .filter((b) => (b.bill_type === "INCOME" ? "INCOME" : "EXPENSE") === activeTab)
+    .sort((a, b) => {
+      const aPaid = paidIds.has(a.id) ? 1 : 0;
+      const bPaid = paidIds.has(b.id) ? 1 : 0;
+      if (aPaid !== bPaid) return aPaid - bPaid;
+      return a.next_due_date.localeCompare(b.next_due_date) || a.id - b.id;
+    });
 
   return (
     <div className="space-y-6">

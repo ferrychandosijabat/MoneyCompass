@@ -1740,6 +1740,18 @@ def update_transaction(
             )
             for did in {int(r["debt_id"]) for r in linked}:
                 _recalc_debt_in_conn(conn, did)
+        sf = str(existing["source_file"] or "")
+        if sf.startswith("recurring_bill:"):
+            try:
+                rb_id = int(sf.split(":", 1)[1])
+                new_abs = abs(round_money(amount_norm))
+                if new_abs > 0:
+                    conn.execute(
+                        "UPDATE recurring_bills SET amount = ? WHERE id = ? AND user_id = ?",
+                        (new_abs, rb_id, uid),
+                    )
+            except (ValueError, IndexError):
+                pass
         return True
 
 
@@ -1771,11 +1783,55 @@ def _recalc_debt_in_conn(conn: sqlite3.Connection, debt_id: int) -> None:
     )
 
 
+def _rollback_recurring_due_date_in_conn(
+    conn: sqlite3.Connection, bill_id: int, uid: int
+) -> None:
+    """Roll back recurring_bills.next_due_date by 1 cycle when its payment transaction is deleted."""
+    import calendar
+    from datetime import date, timedelta
+
+    row = conn.execute(
+        "SELECT frequency, due_day, next_due_date FROM recurring_bills WHERE id = ? AND user_id = ?",
+        (bill_id, uid),
+    ).fetchone()
+    if row is None:
+        return
+    try:
+        curr_due = date.fromisoformat(str(row["next_due_date"])[:10])
+    except ValueError:
+        return
+    freq = str(row["frequency"] or "MONTHLY").upper()
+    due_day = int(row["due_day"] or curr_due.day)
+    if freq == "DAILY":
+        prev_due = curr_due - timedelta(days=1)
+    elif freq == "WEEKLY":
+        prev_due = curr_due - timedelta(days=7)
+    elif freq == "MONTHLY":
+        year = curr_due.year - (1 if curr_due.month == 1 else 0)
+        month = 12 if curr_due.month == 1 else curr_due.month - 1
+        max_day = calendar.monthrange(year, month)[1]
+        prev_due = date(year, month, min(max(1, due_day), max_day))
+    elif freq == "YEARLY":
+        year = curr_due.year - 1
+        max_day = calendar.monthrange(year, curr_due.month)[1]
+        prev_due = date(year, curr_due.month, min(max(1, due_day), max_day))
+    else:
+        return
+    conn.execute(
+        "UPDATE recurring_bills SET next_due_date = ? WHERE id = ? AND user_id = ?",
+        (prev_due.isoformat(), bill_id, uid),
+    )
+
+
 def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
-    """Delete a transaction by ID and safely unlink/recalc any linked debt_payments."""
+    """Delete a transaction by ID and safely unlink/recalc any linked debt_payments or recurring bill."""
     init_db(db_path)
     uid = get_current_user_id()
     with get_connection(db_path) as conn:
+        tx_row = conn.execute(
+            "SELECT source_file FROM transactions WHERE id = ? AND user_id = ?",
+            (tx_id, uid),
+        ).fetchone()
         linked = conn.execute(
             "SELECT id, debt_id FROM debt_payments WHERE transaction_id = ? AND user_id = ?",
             (tx_id, uid),
@@ -1787,6 +1843,12 @@ def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
             conn.execute(
                 "DELETE FROM transaction_attachments WHERE transaction_id = ?", (tx_id,)
             )
+            sf = str(tx_row["source_file"] or "") if tx_row else ""
+            if sf.startswith("recurring_bill:"):
+                try:
+                    _rollback_recurring_due_date_in_conn(conn, int(sf.split(":", 1)[1]), uid)
+                except (ValueError, IndexError):
+                    pass
         if cur.rowcount > 0 and linked:
             affected_debts = {int(r["debt_id"]) for r in linked}
             conn.execute(
