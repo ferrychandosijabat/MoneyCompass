@@ -23,6 +23,7 @@ class QuarantineCreateRequest(BaseModel):
     title: str
     amount: float
     category: str = "Others"
+    subcategory: str = ""
     wallet: str = "BCA"
     cool_off_hours: int = 24
     cool_off_until: str | None = None
@@ -42,6 +43,7 @@ def add_quarantine_item(payload: QuarantineCreateRequest) -> dict[str, Any]:
             title=payload.title,
             amount=payload.amount,
             category=cat,
+            subcategory=payload.subcategory,
             wallet=payload.wallet,
             cool_off_hours=payload.cool_off_hours,
             cool_off_until=payload.cool_off_until,

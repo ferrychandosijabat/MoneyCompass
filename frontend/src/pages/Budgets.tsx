@@ -66,12 +66,14 @@ export const Budgets: React.FC = () => {
     "mc_draft_budgets_form",
     {
       category: "Makan",
+      subcategory: "",
       limitAmount: "1500000",
       rollover: false,
     },
     ["category", "limitAmount", "rollover"]
   );
   const category = budgetDraft.category;
+  const subcategory = budgetDraft.subcategory || "";
   const limitAmount = budgetDraft.limitAmount;
   const rollover = budgetDraft.rollover;
 
@@ -140,6 +142,7 @@ export const Budgets: React.FC = () => {
         method: "POST",
         body: JSON.stringify({
           category: resolvedCategory,
+          subcategory,
           month_key: monthKey,
           limit_amount: limitVal,
           rollover_enabled: rollover,
@@ -149,9 +152,14 @@ export const Budgets: React.FC = () => {
       });
       notifyFeedback(
         "success",
-        `Anggaran kategori ${resolvedCategory} untuk ${monthKey} tersimpan.`
+        `Anggaran ${subcategory ? `${resolvedCategory} · ${subcategory}` : resolvedCategory} untuk ${monthKey} tersimpan.`
       );
-      clearBudgetDraft({ category: resolvedCategory, limitAmount: "1500000", rollover: false });
+      clearBudgetDraft({
+        category: resolvedCategory,
+        subcategory: "",
+        limitAmount: "1500000",
+        rollover: false,
+      });
       setIsFixSpending(false);
       setBudgetName("");
       setEditingBudgetMode(false);
@@ -241,9 +249,11 @@ export const Budgets: React.FC = () => {
         title="Pilih Kategori"
         categories={catDetails}
         selectedCategory={category}
-        allowSubcategories={false}
-        onSelect={(catName) => {
+        selectedSubcategory={subcategory}
+        allowSubcategories
+        onSelect={(catName, subName) => {
           setBudgetField("category", catName);
+          setBudgetField("subcategory", subName);
           setCatPickerOpen(false);
         }}
         onBack={() => setCatPickerOpen(false)}
@@ -363,7 +373,11 @@ export const Budgets: React.FC = () => {
                   />
                 </span>
                 <span className="truncate">
-                  {category === "__UNLISTED__" ? "Others" : category}
+                  {category === "__UNLISTED__"
+                    ? "Others"
+                    : subcategory
+                    ? `${category} · ${subcategory}`
+                    : category}
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -479,7 +493,7 @@ export const Budgets: React.FC = () => {
                     </div>
                     <div>
                       <h3 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
-                        <span>{item.name || item.category}</span>
+                        <span>{item.name || item.subcategory || item.category}</span>
                         {item.is_fix_spending && (
                           <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
                             FIX
@@ -487,7 +501,11 @@ export const Budgets: React.FC = () => {
                         )}
                       </h3>
                       <div className="text-xs text-slate-500">
-                        {item.name && item.name !== item.category ? `${item.category} · ` : ""}
+                        {item.subcategory
+                          ? `${item.category} · ${item.subcategory} · `
+                          : item.name && item.name !== item.category
+                          ? `${item.category} · `
+                          : ""}
                         Batas: {formatIDR(item.limit_amount)}
                         {item.rollover_amount > 0 &&
                           ` + Rollover ${formatIDR(item.rollover_amount)}`}
@@ -507,6 +525,7 @@ export const Budgets: React.FC = () => {
                       onClick={() => {
                         setEditingBudgetMode(true);
                         setBudgetField("category", item.category);
+                        setBudgetField("subcategory", item.subcategory || "");
                         setBudgetField("limitAmount", String(item.limit_amount));
                         setBudgetField("rollover", Boolean(item.rollover_enabled));
                         setIsFixSpending(Boolean(item.is_fix_spending));

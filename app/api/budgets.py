@@ -25,6 +25,7 @@ router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 
 class BudgetUpsertRequest(BaseModel):
     category: str
+    subcategory: str = ""
     month_key: str
     limit_amount: float
     rollover_enabled: bool = False
@@ -59,6 +60,7 @@ def upsert_budget(payload: BudgetUpsertRequest) -> dict[str, Any]:
         resolved_cat = resolve_known_category(payload.category, tx_type="Expense")
         item = upsert_category_budget(
             category=resolved_cat,
+            subcategory=payload.subcategory,
             month_key=payload.month_key,
             limit_amount=payload.limit_amount,
             rollover_enabled=payload.rollover_enabled,

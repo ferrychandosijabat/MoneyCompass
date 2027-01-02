@@ -37,6 +37,7 @@ def _format_item(row: Any, now: datetime) -> dict[str, Any]:
         "title": str(row["title"]),
         "amount": round_money(row["amount"]),
         "category": str(row["category"]),
+        "subcategory": str(row["subcategory"] or "") if "subcategory" in row.keys() else "",
         "wallet": str(row["wallet"]),
         "cool_off_until": cool_dt.strftime("%Y-%m-%d %H:%M:%S"),
         "status": str(row["status"]),
@@ -53,6 +54,7 @@ def create_quarantined_item(
     wallet: str,
     cool_off_hours: int = 24,
     cool_off_until: str | None = None,
+    subcategory: str = "",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
     """Place a planned non-essential expense into 24h (or custom) cool-off quarantine."""
@@ -77,10 +79,10 @@ def create_quarantined_item(
     with get_connection(resolved) as conn:
         cur = conn.execute(
             """
-            INSERT INTO quarantined_items (user_id, title, amount, category, wallet, cool_off_until, status)
-            VALUES (?, ?, ?, ?, ?, ?, 'PENDING')
+            INSERT INTO quarantined_items (user_id, title, amount, category, subcategory, wallet, cool_off_until, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, 'PENDING')
             """,
-            (uid, clean_title, amt, clean_cat, clean_wallet, cool_str),
+            (uid, clean_title, amt, clean_cat, (subcategory or "").strip(), clean_wallet, cool_str),
         )
         row = conn.execute(
             "SELECT * FROM quarantined_items WHERE id = ?", (cur.lastrowid,)
@@ -173,14 +175,15 @@ def promote_quarantined_item(
         cur_tx = conn.execute(
             """
             INSERT INTO transactions (
-                user_id, timestamp, type, category, amount, currency, memo,
+                user_id, timestamp, type, category, subcategory, amount, currency, memo,
                 wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key
-            ) VALUES (?, ?, 'Expense', ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
+            ) VALUES (?, ?, 'Expense', ?, ?, ?, 'IDR', ?, ?, ?, NULL, ?, ?, ?)
             """,
             (
                 uid,
                 ts_iso,
                 str(row["category"]),
+                str(row["subcategory"] or "") if "subcategory" in row.keys() else "",
                 signed_amt,
                 memo,
                 wallet,

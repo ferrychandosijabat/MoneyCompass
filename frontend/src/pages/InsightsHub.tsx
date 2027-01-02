@@ -38,6 +38,7 @@ interface QuarantineItem {
   title: string;
   amount: number;
   category: string;
+  subcategory?: string;
   wallet: string;
   cool_off_until: string;
   status: "PENDING" | "APPROVED" | "DISMISSED";
@@ -75,6 +76,7 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
   const [qTitle, setQTitle] = useState("");
   const [qAmount, setQAmount] = useState("150000");
   const [qCategory, setQCategory] = useState("Belanja");
+  const [qSubcategory, setQSubcategory] = useState("");
   const [qWallet, setQWallet] = useState("SeaBank");
   const [qHours, setQHours] = useState("24");
 
@@ -223,11 +225,13 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
           title: qTitle.trim(),
           amount: parseFloat(qAmount) || 0,
           category: qCategory,
+          subcategory: qSubcategory,
           wallet: qWallet,
           cool_off_hours: parseInt(qHours, 10) || 24,
         }),
       });
       setQTitle("");
+      setQSubcategory("");
       setViewMode("hub");
       notifyFeedback("success", "Item masuk karantina cool-off.");
       await loadAll();
@@ -327,9 +331,11 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
         title="Pilih Kategori"
         categories={catDetails}
         selectedCategory={qCategory}
-        allowSubcategories={false}
-        onSelect={(catName) => {
+        selectedSubcategory={qSubcategory}
+        allowSubcategories
+        onSelect={(catName, subName) => {
           setQCategory(catName);
+          setQSubcategory(subName);
           setPickerMode(null);
         }}
         onBack={() => setPickerMode(null)}
@@ -428,7 +434,9 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
                     className="h-3 w-3"
                   />
                 </span>
-                <span className="truncate">{qCategory}</span>
+                <span className="truncate">
+                  {qSubcategory ? `${qCategory} · ${qSubcategory}` : qCategory}
+                </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
             </button>
@@ -658,7 +666,7 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
                     </span>
                   </div>
                   <p className="mt-0.5 text-xs text-slate-600">
-                    {formatIDR(item.amount)} · {item.category} · {item.wallet}
+                    {formatIDR(item.amount)} · {item.subcategory ? `${item.category} · ${item.subcategory}` : item.category} · {item.wallet}
                   </p>
                   {item.status === "PENDING" && (
                     <p className="mt-0.5 text-[11px] font-semibold text-amber-800">

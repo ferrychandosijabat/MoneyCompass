@@ -706,6 +706,53 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute("ALTER TABLE category_budgets ADD COLUMN day_of_month INTEGER DEFAULT 1")
         if "is_fix_spending" not in budget_cols:
             conn.execute("ALTER TABLE category_budgets ADD COLUMN is_fix_spending BOOLEAN DEFAULT 0")
+        if "subcategory" not in budget_cols:
+            conn.execute("ALTER TABLE category_budgets ADD COLUMN subcategory TEXT DEFAULT ''")
+        budget_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'"
+        ).fetchone()
+        if budget_sql_row and budget_sql_row[0] and "UNIQUE(user_id, category, subcategory, month_key)" not in str(budget_sql_row[0]):
+            b_uid_expr = "COALESCE(user_id, 1)" if "user_id" in budget_cols else "1"
+            conn.execute(
+                """
+                CREATE TABLE category_budgets_sub (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    category TEXT NOT NULL,
+                    subcategory TEXT DEFAULT '',
+                    month_key TEXT NOT NULL,
+                    limit_amount REAL NOT NULL CHECK(limit_amount > 0),
+                    rollover_enabled BOOLEAN DEFAULT 0,
+                    name TEXT DEFAULT '',
+                    color TEXT DEFAULT '#0F766E',
+                    period TEXT DEFAULT 'MONTHLY',
+                    day_of_month INTEGER DEFAULT 1,
+                    is_fix_spending BOOLEAN DEFAULT 0,
+                    UNIQUE(user_id, category, subcategory, month_key)
+                )
+                """
+            )
+            conn.execute(
+                f"""
+                INSERT OR IGNORE INTO category_budgets_sub (
+                    id, user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
+                    name, color, period, day_of_month, is_fix_spending
+                )
+                SELECT
+                    id, {b_uid_expr}, category, COALESCE(subcategory, ''), month_key,
+                    limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''),
+                    COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
+                    COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0)
+                FROM category_budgets
+                """
+            )
+            conn.execute("DROP TABLE category_budgets")
+            conn.execute("ALTER TABLE category_budgets_sub RENAME TO category_budgets")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_budgets_month ON category_budgets(month_key)")
+
+        q_cols = {r[1] for r in conn.execute("PRAGMA table_info(quarantined_items)").fetchall()}
+        if "subcategory" not in q_cols:
+            conn.execute("ALTER TABLE quarantined_items ADD COLUMN subcategory TEXT DEFAULT ''")
 
         bill_cols = {r[1] for r in conn.execute("PRAGMA table_info(recurring_bills)").fetchall()}
         if "future_preview_enabled" not in bill_cols:
@@ -718,6 +765,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='recurring_bills'"
         ).fetchone()
         if bill_sql_row and bill_sql_row[0] and "'DAILY'" not in str(bill_sql_row[0]):
+            rb_uid_expr = "COALESCE(user_id, 1)" if "user_id" in bill_cols else "1"
             conn.execute(
                 """
                 CREATE TABLE recurring_bills_new (
@@ -739,13 +787,13 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 """
             )
             conn.execute(
-                """
+                f"""
                 INSERT INTO recurring_bills_new (
                     id, user_id, title, category, subcategory, bill_type, wallet, amount,
                     frequency, due_day, next_due_date, auto_remind_days, is_active, future_preview_enabled
                 )
                 SELECT
-                    id, COALESCE(user_id, 1), title, category, COALESCE(subcategory, ''),
+                    id, {rb_uid_expr}, title, category, COALESCE(subcategory, ''),
                     COALESCE(bill_type, 'EXPENSE'), wallet, amount, frequency, due_day,
                     next_due_date, COALESCE(auto_remind_days, 3), COALESCE(is_active, 1),
                     COALESCE(future_preview_enabled, 1)

@@ -54,14 +54,16 @@ def upsert_category_budget(
     period: str = "MONTHLY",
     day_of_month: int = 1,
     is_fix_spending: bool = False,
+    subcategory: str = "",
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Create or update a monthly budget limit (variable or fix spending) for a category."""
+    """Create or update a monthly budget limit (variable or fix spending) for a category/subcategory."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     clean_cat = (category or "").strip()
     if not clean_cat:
         raise ValueError("Category cannot be empty.")
+    clean_sub = (subcategory or "").strip()
     mk = validate_month_key(month_key)
     limit_val = float(limit_amount)
     if limit_val <= 0:
@@ -78,11 +80,11 @@ def upsert_category_budget(
         conn.execute(
             """
             INSERT INTO category_budgets (
-                user_id, category, month_key, limit_amount, rollover_enabled,
+                user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
                 name, color, period, day_of_month, is_fix_spending
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, category, month_key) DO UPDATE SET
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
                 limit_amount = excluded.limit_amount,
                 rollover_enabled = excluded.rollover_enabled,
                 name = excluded.name,
@@ -94,6 +96,7 @@ def upsert_category_budget(
             (
                 uid,
                 clean_cat,
+                clean_sub,
                 mk,
                 limit_val,
                 int(bool(rollover_enabled)),
@@ -106,19 +109,21 @@ def upsert_category_budget(
         )
         row = conn.execute(
             """
-            SELECT id, category, month_key, limit_amount, rollover_enabled,
+            SELECT id, category, COALESCE(subcategory, '') AS subcategory,
+                   month_key, limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
-            WHERE user_id = ? AND category = ? AND month_key = ?
+            WHERE user_id = ? AND category = ? AND COALESCE(subcategory, '') = ? AND month_key = ?
             """,
-            (uid, clean_cat, mk),
+            (uid, clean_cat, clean_sub, mk),
         ).fetchone()
     return {
         "id": row["id"],
         "category": row["category"],
+        "subcategory": str(row["subcategory"] or ""),
         "month_key": row["month_key"],
         "limit_amount": float(row["limit_amount"]),
         "rollover_enabled": bool(row["rollover_enabled"]),
@@ -194,21 +199,22 @@ def get_monthly_budget_status(
     with get_connection(resolved) as conn:
         budget_rows = conn.execute(
             """
-            SELECT id, category, month_key, limit_amount, rollover_enabled,
+            SELECT id, category, COALESCE(subcategory, '') AS subcategory,
+                   month_key, limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
             WHERE user_id = ? AND month_key = ?
-            ORDER BY COALESCE(is_fix_spending, 0) ASC, category ASC
+            ORDER BY COALESCE(is_fix_spending, 0) ASC, category ASC, subcategory ASC
             """,
             (uid, mk),
         ).fetchall()
 
         prev_budget_rows = conn.execute(
             """
-            SELECT category, limit_amount
+            SELECT category, COALESCE(subcategory, '') AS subcategory, limit_amount
             FROM category_budgets
             WHERE user_id = ? AND month_key = ?
             """,
@@ -217,27 +223,48 @@ def get_monthly_budget_status(
 
         curr_spend_rows = conn.execute(
             """
-            SELECT category, SUM(ABS(amount)) AS total_spent
+            SELECT category, COALESCE(subcategory, '') AS subcategory, SUM(ABS(amount)) AS total_spent
             FROM transactions
             WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
-            GROUP BY category
+            GROUP BY category, COALESCE(subcategory, '')
             """,
             (uid, mk),
         ).fetchall()
 
         prev_spend_rows = conn.execute(
             """
-            SELECT category, SUM(ABS(amount)) AS total_spent
+            SELECT category, COALESCE(subcategory, '') AS subcategory, SUM(ABS(amount)) AS total_spent
             FROM transactions
             WHERE user_id = ? AND substr(timestamp, 1, 7) = ? AND type = 'Expense'
-            GROUP BY category
+            GROUP BY category, COALESCE(subcategory, '')
             """,
             (uid, prev_mk),
         ).fetchall()
 
-    curr_spend = {str(r["category"]): to_decimal(r["total_spent"]) for r in curr_spend_rows}
-    prev_spend = {str(r["category"]): to_decimal(r["total_spent"]) for r in prev_spend_rows}
-    prev_limits = {str(r["category"]): to_decimal(r["limit_amount"]) for r in prev_budget_rows}
+    curr_spend_cat: dict[str, Decimal] = {}
+    curr_spend_sub: dict[tuple[str, str], Decimal] = {}
+    for r in curr_spend_rows:
+        c = str(r["category"])
+        s = str(r["subcategory"] or "")
+        amt = to_decimal(r["total_spent"])
+        curr_spend_cat[c] = curr_spend_cat.get(c, Decimal("0")) + amt
+        if s:
+            curr_spend_sub[(c, s)] = amt
+
+    prev_spend_cat: dict[str, Decimal] = {}
+    prev_spend_sub: dict[tuple[str, str], Decimal] = {}
+    for r in prev_spend_rows:
+        c = str(r["category"])
+        s = str(r["subcategory"] or "")
+        amt = to_decimal(r["total_spent"])
+        prev_spend_cat[c] = prev_spend_cat.get(c, Decimal("0")) + amt
+        if s:
+            prev_spend_sub[(c, s)] = amt
+
+    prev_limits = {
+        (str(r["category"]), str(r["subcategory"] or "")): to_decimal(r["limit_amount"])
+        for r in prev_budget_rows
+    }
 
     items: list[dict[str, Any]] = []
     budgeted_categories: set[str] = set()
@@ -247,16 +274,19 @@ def get_monthly_budget_status(
 
     for row in budget_rows:
         cat = str(row["category"])
+        sub = str(row["subcategory"] or "")
         budgeted_categories.add(cat)
         base_limit = to_decimal(row["limit_amount"])
         rollover_on = bool(row["rollover_enabled"])
 
         rollover_amt = Decimal("0")
-        if rollover_on and cat in prev_limits:
-            rollover_amt = max(Decimal("0"), prev_limits[cat] - prev_spend.get(cat, Decimal("0")))
+        key = (cat, sub)
+        if rollover_on and key in prev_limits:
+            prev_s = prev_spend_sub.get(key, Decimal("0")) if sub else prev_spend_cat.get(cat, Decimal("0"))
+            rollover_amt = max(Decimal("0"), prev_limits[key] - prev_s)
 
         effective_limit = base_limit + rollover_amt
-        spent = curr_spend.get(cat, Decimal("0"))
+        spent = curr_spend_sub.get(key, Decimal("0")) if sub else curr_spend_cat.get(cat, Decimal("0"))
         remaining = effective_limit - spent
         pct = (
             float((spent / effective_limit) * Decimal("100"))
@@ -275,6 +305,7 @@ def get_monthly_budget_status(
             {
                 "id": row["id"],
                 "category": cat,
+                "subcategory": sub,
                 "month_key": mk,
                 "limit_amount": round_money(base_limit),
                 "rollover_enabled": rollover_on,
@@ -301,7 +332,7 @@ def get_monthly_budget_status(
 
     unbudgeted = [
         {"category": cat, "spent_amount": round_money(amt)}
-        for cat, amt in sorted(curr_spend.items(), key=lambda x: x[1], reverse=True)
+        for cat, amt in sorted(curr_spend_cat.items(), key=lambda x: x[1], reverse=True)
         if cat not in budgeted_categories
     ]
 
@@ -324,7 +355,7 @@ def get_monthly_budget_status(
         "total_limit": round_money(total_limit),
         "total_effective_limit": round_money(total_effective_limit),
         "total_spent": round_money(total_spent_budgeted),
-        "total_all_expenses": round_money(sum(curr_spend.values(), Decimal("0"))),
+        "total_all_expenses": round_money(sum(curr_spend_cat.values(), Decimal("0"))),
         "overall_pct": overall_pct,
         "overall_status": (
             compute_budget_status_label(
@@ -352,22 +383,23 @@ def copy_previous_month_budgets(
     with get_connection(resolved) as conn:
         prev_rows = conn.execute(
             """
-            SELECT category, limit_amount, rollover_enabled,
+            SELECT category, COALESCE(subcategory, '') AS subcategory,
+                   limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
                    COALESCE(day_of_month, 1) AS day_of_month,
                    COALESCE(is_fix_spending, 0) AS is_fix_spending
             FROM category_budgets
             WHERE user_id = ? AND month_key = ?
-            ORDER BY category ASC
+            ORDER BY category ASC, subcategory ASC
             """,
             (uid, prev_mk),
         ).fetchall()
 
-        existing_cats = {
-            str(r["category"])
+        existing_keys = {
+            (str(r["category"]), str(r["subcategory"] or ""))
             for r in conn.execute(
-                "SELECT category FROM category_budgets WHERE user_id = ? AND month_key = ?",
+                "SELECT category, COALESCE(subcategory, '') AS subcategory FROM category_budgets WHERE user_id = ? AND month_key = ?",
                 (uid, mk),
             ).fetchall()
         }
@@ -376,9 +408,10 @@ def copy_previous_month_budgets(
         skipped_count = 0
         for row in prev_rows:
             cat = str(row["category"]).strip()
+            sub = str(row["subcategory"] or "").strip()
             if not cat or cat.lower() == "transfer":
                 continue
-            if cat in existing_cats and not overwrite:
+            if (cat, sub) in existing_keys and not overwrite:
                 skipped_count += 1
                 continue
             roll_flag = (
@@ -389,11 +422,11 @@ def copy_previous_month_budgets(
             conn.execute(
                 """
                 INSERT INTO category_budgets (
-                    user_id, category, month_key, limit_amount, rollover_enabled,
+                    user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
                     name, color, period, day_of_month, is_fix_spending
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(user_id, category, month_key) DO UPDATE SET
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled,
                     name = excluded.name,
@@ -405,6 +438,7 @@ def copy_previous_month_budgets(
                 (
                     uid,
                     cat,
+                    sub,
                     mk,
                     float(row["limit_amount"]),
                     roll_flag,
