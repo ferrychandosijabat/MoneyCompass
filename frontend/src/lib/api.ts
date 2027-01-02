@@ -431,6 +431,8 @@ export async function deleteSubcategoryApi(subId: number): Promise<void> {
   await apiFetch(`/api/subcategories/${subId}`, { method: "DELETE" });
 }
 
+export const MAX_ACCOUNTS_PER_USER = 4;
+
 export async function fetchAccounts(): Promise<AccountItem[]> {
   const res = await apiFetch<{ items: AccountItem[] }>("/api/accounts");
   return res.items;

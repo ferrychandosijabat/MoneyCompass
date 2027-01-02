@@ -36,6 +36,7 @@ import {
   fetchAccounts,
   fetchPreferences,
   getApiActiveAccountId,
+  MAX_ACCOUNTS_PER_USER,
   Preferences,
   setApiActiveAccountId,
   TransactionRow,
@@ -825,7 +826,11 @@ function AppShell() {
 
                         <div className="my-1 border-t border-slate-100" />
 
-                        {!addingAccount ? (
+                        {accounts.length >= MAX_ACCOUNTS_PER_USER ? (
+                          <div className="px-2.5 py-2 text-[11px] font-medium text-slate-500">
+                            Maksimal {MAX_ACCOUNTS_PER_USER} akun ({accounts.length}/{MAX_ACCOUNTS_PER_USER})
+                          </div>
+                        ) : !addingAccount ? (
                           <button
                             type="button"
                             onClick={() => {

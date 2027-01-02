@@ -2826,12 +2826,15 @@ def fetch_accounts(db_path: Path | str | None = None) -> list[dict[str, Any]]:
     ]
 
 
+MAX_ACCOUNTS_PER_USER = 4
+
+
 def create_account(
     name: str,
     is_default: bool = False,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Create a new account for current user."""
+    """Create a new account for current user (capped at MAX_ACCOUNTS_PER_USER)."""
     init_db(db_path)
     uid = get_current_user_id()
     clean = (name or "").strip()
@@ -2839,6 +2842,16 @@ def create_account(
         raise ValueError("Nama akun tidak boleh kosong.")
     _validate_max_len(clean, MAX_NAME_LENGTH, "Nama akun")
     with get_connection(db_path) as conn:
+        current_count = int(
+            conn.execute(
+                "SELECT COUNT(*) FROM accounts WHERE user_id = ?",
+                (uid,),
+            ).fetchone()[0]
+        )
+        if current_count >= MAX_ACCOUNTS_PER_USER:
+            raise ValueError(
+                f"Maksimal {MAX_ACCOUNTS_PER_USER} akun per pengguna (1 utama + {MAX_ACCOUNTS_PER_USER - 1} tambahan)."
+            )
         max_order = int(
             conn.execute(
                 "SELECT COALESCE(MAX(sort_order), -1) FROM accounts WHERE user_id = ?",

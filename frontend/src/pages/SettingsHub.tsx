@@ -26,6 +26,7 @@ import {
   AccountItem,
   createAccountApi,
   deleteAccountApi,
+  MAX_ACCOUNTS_PER_USER,
   Preferences,
   reorderAccountsApi,
   resetFinancialDataApi,
@@ -139,6 +140,12 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
   const handleAddAccount = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newAccName.trim()) return;
+    if (accounts.length >= MAX_ACCOUNTS_PER_USER) {
+      const limitMsg = `Maksimal ${MAX_ACCOUNTS_PER_USER} akun (1 utama + ${MAX_ACCOUNTS_PER_USER - 1} tambahan).`;
+      setErr(limitMsg);
+      notifyFeedback("error", limitMsg);
+      return;
+    }
     setErr(null);
     try {
       const next = await createAccountApi(newAccName.trim());
@@ -223,17 +230,26 @@ export const SettingsHub: React.FC<SettingsHubProps> = ({
 
         {openSections.account && (
         <div className="mt-3 space-y-3">
+        <div className="text-[11px] font-medium text-slate-500">
+          {accounts.length}/{MAX_ACCOUNTS_PER_USER} akun digunakan (maks. 1 utama + {MAX_ACCOUNTS_PER_USER - 1} tambahan)
+        </div>
         <form onSubmit={handleAddAccount} className="flex gap-2">
           <input
             value={newAccName}
             maxLength={50}
+            disabled={accounts.length >= MAX_ACCOUNTS_PER_USER}
             onChange={(e) => setNewAccName(e.target.value)}
-            placeholder="Nama akun baru"
-            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs"
+            placeholder={
+              accounts.length >= MAX_ACCOUNTS_PER_USER
+                ? `Batas ${MAX_ACCOUNTS_PER_USER} akun tercapai`
+                : "Nama akun baru"
+            }
+            className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-xs disabled:opacity-60"
           />
           <button
             type="submit"
-            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white"
+            disabled={accounts.length >= MAX_ACCOUNTS_PER_USER}
+            className="inline-flex items-center gap-1 rounded-lg bg-teal-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-50"
           >
             <Plus className="h-3.5 w-3.5" />
             Tambah
