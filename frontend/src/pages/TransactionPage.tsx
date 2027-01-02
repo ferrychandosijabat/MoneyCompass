@@ -218,6 +218,7 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [pendingDeleteTpl, setPendingDeleteTpl] = useState<{ id: string; name: string } | null>(null);
   const [templates, setTemplates] = useState<TransactionTemplate[]>([]);
   const [templatePickerOpen, setTemplatePickerOpen] = useState(false);
   const [templateSaveBusy, setTemplateSaveBusy] = useState(false);
@@ -1233,11 +1234,9 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
                   </span>
                   <button
                     type="button"
-                    onClick={async (e) => {
+                    onClick={(e) => {
                       e.stopPropagation();
-                      const next = await deleteTransactionTemplate(tpl.id).catch(() => templates);
-                      setTemplates(next);
-                      notifyFeedback("success", `Template "${tpl.name}" dihapus.`);
+                      setPendingDeleteTpl({ id: tpl.id, name: tpl.name });
                     }}
                     title="Hapus template"
                     className="rounded p-1.5 text-slate-400 hover:bg-red-50 hover:text-red-700"
@@ -1249,6 +1248,28 @@ export const TransactionPage: React.FC<TransactionPageProps> = ({
             ))}
           </div>
         )}
+        <ConfirmDialog
+          open={pendingDeleteTpl !== null}
+          title="Hapus Template?"
+          description={
+            pendingDeleteTpl
+              ? `Hapus template transaksi "${pendingDeleteTpl.name}"?`
+              : ""
+          }
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          onConfirm={async () => {
+            if (pendingDeleteTpl) {
+              const target = pendingDeleteTpl;
+              setPendingDeleteTpl(null);
+              const next = await deleteTransactionTemplate(target.id).catch(() => templates);
+              setTemplates(next);
+              notifyFeedback("success", `Template "${target.name}" dihapus.`);
+            }
+          }}
+          onCancel={() => setPendingDeleteTpl(null)}
+        />
       </div>
     );
   }

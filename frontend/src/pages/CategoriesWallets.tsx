@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { CategoryIcon } from "../components/CategoryVisuals";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
 import { EmptyState } from "../components/EmptyState";
@@ -73,6 +74,7 @@ export const CategoriesWallets: React.FC<{
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingDeleteWallet, setPendingDeleteWallet] = useState<WalletBalance | null>(null);
 
   // Selected wallet detail / transactions sub-page
   const [selectedWalletName, setSelectedWalletName] = useState<string | null>(null);
@@ -713,7 +715,7 @@ export const CategoriesWallets: React.FC<{
               {editorMode === "edit" && editingWallet && (
                 <button
                   type="button"
-                  onClick={() => handleDeleteWallet(editingWallet)}
+                  onClick={() => setPendingDeleteWallet(editingWallet)}
                   className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -738,6 +740,23 @@ export const CategoriesWallets: React.FC<{
             </div>
           </div>
         </form>
+        <ConfirmDialog
+          open={pendingDeleteWallet !== null}
+          title="Hapus Dompet?"
+          description={
+            pendingDeleteWallet
+              ? `Hapus dompet "${pendingDeleteWallet.name}"? Tindakan ini tidak dapat dibatalkan.`
+              : ""
+          }
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          onConfirm={() => {
+            if (pendingDeleteWallet) handleDeleteWallet(pendingDeleteWallet);
+            setPendingDeleteWallet(null);
+          }}
+          onCancel={() => setPendingDeleteWallet(null)}
+        />
       </div>
     );
   }
@@ -1399,7 +1418,7 @@ export const CategoriesWallets: React.FC<{
               {editorMode === "edit" && editingWallet && (
                 <button
                   type="button"
-                  onClick={() => handleDeleteWallet(editingWallet)}
+                  onClick={() => setPendingDeleteWallet(editingWallet)}
                   className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -1569,6 +1588,24 @@ export const CategoriesWallets: React.FC<{
           await loadAll();
           notifyFeedback("success", "Urutan dompet diperbarui");
         }}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteWallet !== null}
+        title="Hapus Dompet?"
+        description={
+          pendingDeleteWallet
+            ? `Hapus dompet "${pendingDeleteWallet.name}"? Tindakan ini tidak dapat dibatalkan.`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteWallet) handleDeleteWallet(pendingDeleteWallet);
+          setPendingDeleteWallet(null);
+        }}
+        onCancel={() => setPendingDeleteWallet(null)}
       />
     </div>
   );

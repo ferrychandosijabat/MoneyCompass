@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { OptionSelect } from "../components/OptionSelect";
 import { ReorderListSheet } from "../components/ReorderListSheet";
 import { notifyFeedback } from "../lib/feedback";
@@ -84,6 +85,9 @@ export const CategoriesDashboard: React.FC<{
   const [reorderOpen, setReorderOpen] = useState(false);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  const [pendingDeleteCat, setPendingDeleteCat] = useState<CategoryDetail | null>(null);
+  const [pendingDeleteSub, setPendingDeleteSub] = useState<{ id: number; name: string } | null>(null);
+  const [pendingDeleteRule, setPendingDeleteRule] = useState<CategoryRule | null>(null);
 
   // Selected category detail / transactions sub-page
   const [selectedCatName, setSelectedCatName] = useState<string | null>(null);
@@ -760,7 +764,7 @@ export const CategoriesDashboard: React.FC<{
                         <button
                           type="button"
                           disabled={subBusy}
-                          onClick={() => handleDeleteSubcategory(s.id)}
+                          onClick={() => setPendingDeleteSub({ id: s.id, name: s.name })}
                           className="text-slate-400 hover:text-red-600"
                           aria-label={`Hapus subkategori ${s.name}`}
                         >
@@ -898,7 +902,7 @@ export const CategoriesDashboard: React.FC<{
               {editorMode === "edit" && editingCat && editingCat.is_deletable && (
                 <button
                   type="button"
-                  onClick={() => handleDeleteCategory(editingCat)}
+                  onClick={() => setPendingDeleteCat(editingCat)}
                   className="inline-flex items-center gap-1 rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -923,6 +927,40 @@ export const CategoriesDashboard: React.FC<{
             </div>
           </div>
         </form>
+        <ConfirmDialog
+          open={pendingDeleteCat !== null}
+          title="Hapus Kategori?"
+          description={
+            pendingDeleteCat
+              ? `Hapus kategori "${pendingDeleteCat.name}" beserta aturan kata kuncinya?`
+              : ""
+          }
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          onConfirm={() => {
+            if (pendingDeleteCat) handleDeleteCategory(pendingDeleteCat);
+            setPendingDeleteCat(null);
+          }}
+          onCancel={() => setPendingDeleteCat(null)}
+        />
+        <ConfirmDialog
+          open={pendingDeleteSub !== null}
+          title="Hapus Subkategori?"
+          description={
+            pendingDeleteSub
+              ? `Hapus subkategori "${pendingDeleteSub.name}"?`
+              : ""
+          }
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          onConfirm={() => {
+            if (pendingDeleteSub) handleDeleteSubcategory(pendingDeleteSub.id);
+            setPendingDeleteSub(null);
+          }}
+          onCancel={() => setPendingDeleteSub(null)}
+        />
       </div>
     );
   }
@@ -1539,7 +1577,7 @@ export const CategoriesDashboard: React.FC<{
                       <td className="px-3 py-1.5">{r.priority}</td>
                       <td className="px-3 py-1.5 text-center">
                         <button
-                          onClick={() => handleDeleteRule(r.id)}
+                          onClick={() => setPendingDeleteRule(r)}
                           className="text-slate-400 hover:text-red-700"
                         >
                           <Trash2 className="inline h-3.5 w-3.5" />
@@ -1569,6 +1607,24 @@ export const CategoriesDashboard: React.FC<{
           await loadAll();
           notifyFeedback("success", "Urutan kategori diperbarui");
         }}
+      />
+
+      <ConfirmDialog
+        open={pendingDeleteRule !== null}
+        title="Hapus Aturan Kata Kunci?"
+        description={
+          pendingDeleteRule
+            ? `Hapus aturan "${pendingDeleteRule.keyword}" → ${pendingDeleteRule.target_category}?`
+            : ""
+        }
+        confirmLabel="Ya, Hapus"
+        cancelLabel="Batal"
+        danger
+        onConfirm={() => {
+          if (pendingDeleteRule) handleDeleteRule(pendingDeleteRule.id);
+          setPendingDeleteRule(null);
+        }}
+        onCancel={() => setPendingDeleteRule(null)}
       />
     </div>
   );
