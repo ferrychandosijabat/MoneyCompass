@@ -1744,12 +1744,7 @@ def update_transaction(
         if sf.startswith("recurring_bill:"):
             try:
                 rb_id = int(sf.split(":", 1)[1])
-                new_abs = abs(round_money(amount_norm))
-                if new_abs > 0:
-                    conn.execute(
-                        "UPDATE recurring_bills SET amount = ? WHERE id = ? AND user_id = ?",
-                        (new_abs, rb_id, uid),
-                    )
+                _sync_recurring_from_latest_tx_in_conn(conn, rb_id, uid)
             except (ValueError, IndexError):
                 pass
         return True
@@ -1780,6 +1775,42 @@ def _recalc_debt_in_conn(conn: sqlite3.Connection, debt_id: int) -> None:
     conn.execute(
         "UPDATE debts SET remaining_amount = ?, status = ? WHERE id = ?",
         (new_rem, new_status, debt_id),
+    )
+
+
+def _sync_recurring_from_latest_tx_in_conn(
+    conn: sqlite3.Connection, bill_id: int, uid: int
+) -> None:
+    """Sync recurring bill amount/category/subcategory/wallet strictly from its latest transaction."""
+    latest = conn.execute(
+        """
+        SELECT amount, category, COALESCE(subcategory, '') AS subcategory, source_wallet
+        FROM transactions
+        WHERE user_id = ? AND source_file = ?
+        ORDER BY timestamp DESC, id DESC
+        LIMIT 1
+        """,
+        (uid, f"recurring_bill:{bill_id}"),
+    ).fetchone()
+    if latest is None:
+        return
+    latest_amt = abs(round_money(latest["amount"]))
+    if latest_amt <= 0:
+        return
+    conn.execute(
+        """
+        UPDATE recurring_bills
+        SET amount = ?, category = ?, subcategory = ?, wallet = ?
+        WHERE id = ? AND user_id = ?
+        """,
+        (
+            latest_amt,
+            str(latest["category"]),
+            str(latest["subcategory"] or ""),
+            str(latest["source_wallet"]),
+            bill_id,
+            uid,
+        ),
     )
 
 
@@ -1846,7 +1877,9 @@ def delete_transaction(tx_id: int, db_path: Path | str | None = None) -> bool:
             sf = str(tx_row["source_file"] or "") if tx_row else ""
             if sf.startswith("recurring_bill:"):
                 try:
-                    _rollback_recurring_due_date_in_conn(conn, int(sf.split(":", 1)[1]), uid)
+                    rb_id = int(sf.split(":", 1)[1])
+                    _rollback_recurring_due_date_in_conn(conn, rb_id, uid)
+                    _sync_recurring_from_latest_tx_in_conn(conn, rb_id, uid)
                 except (ValueError, IndexError):
                     pass
         if cur.rowcount > 0 and linked:
