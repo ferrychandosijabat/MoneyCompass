@@ -735,6 +735,7 @@ export const RecurringBills: React.FC = () => {
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
         {visibleBills.map((bill) => {
           const isInc = bill.bill_type === "INCOME";
+          const isPaid = Boolean(activeSummary?.paid_bill_ids?.includes(bill.id));
           return (
           <div
             key={bill.id}
@@ -743,6 +744,12 @@ export const RecurringBills: React.FC = () => {
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-base font-bold text-slate-900">{bill.title}</h3>
+                {isPaid && (
+                  <span className="mt-1 inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                    <CheckCircle2 className="h-3 w-3" />
+                    {isInc ? "Sudah Diterima" : "Sudah Dibayar"}
+                  </span>
+                )}
                 <p className="mt-1 text-xs text-slate-600">
                   Jadwal: <strong>{bill.next_due_date}</strong> (
                   {bill.days_until_due < 0
