@@ -337,22 +337,15 @@ export const Budgets: React.FC<BudgetsProps> = ({
     setError(null);
     setInfo(null);
     const limitVal = parseFloat(limitAmount);
-    const resolvedCategory =
-      category === "__UNLISTED__" || !categoryOptions.includes(category)
-        ? "Others"
-        : category;
     if (!limitVal || limitVal <= 0) {
       setError("Batas nominal wajib diisi (> 0).");
       return;
     }
-    const effectiveTargets: CategoryTarget[] =
-      selectedTargets.length > 0
-        ? selectedTargets
-        : [{ category: resolvedCategory, subcategory }];
-    if (effectiveTargets.length === 0) {
+    if (selectedTargets.length === 0) {
       setError("Pilih minimal 1 kategori atau subkategori.");
       return;
     }
+    const effectiveTargets: CategoryTarget[] = selectedTargets;
     try {
       await apiFetch("/api/budgets", {
         method: "POST",
@@ -466,12 +459,6 @@ export const Budgets: React.FC<BudgetsProps> = ({
   };
 
   if (catPickerOpen) {
-    const initialMulti: CategoryTarget[] =
-      selectedTargets.length > 0
-        ? selectedTargets
-        : category
-        ? [{ category, subcategory }]
-        : [];
     return (
       <CategoryPickerPage
         title="Pilih Kategori / Subkategori"
@@ -480,7 +467,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
         selectedSubcategory={subcategory}
         allowSubcategories
         multiSelect
-        selectedTargets={initialMulti}
+        selectedTargets={selectedTargets}
         onConfirmMultiple={(targets) => {
           setSelectedTargets(targets);
           if (targets[0]) {
@@ -489,6 +476,9 @@ export const Budgets: React.FC<BudgetsProps> = ({
               "subcategory",
               targets.length === 1 ? targets[0].subcategory : ""
             );
+          } else {
+            setBudgetField("category", "");
+            setBudgetField("subcategory", "");
           }
           setCatPickerOpen(false);
         }}
@@ -621,11 +611,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
                     ? selectedTargets[0].subcategory
                       ? `${selectedTargets[0].category} · ${selectedTargets[0].subcategory}`
                       : selectedTargets[0].category
-                    : category === "__UNLISTED__"
-                    ? "Others"
-                    : subcategory
-                    ? `${category} · ${subcategory}`
-                    : category}
+                    : "Pilih kategori atau subkategori..."}
                 </span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
@@ -1120,6 +1106,12 @@ export const Budgets: React.FC<BudgetsProps> = ({
               setSelectedTargets([]);
               setIsFixSpending(false);
               setBudgetName("");
+              clearBudgetDraft({
+                category: "",
+                subcategory: "",
+                limitAmount: "",
+                rollover: false,
+              });
               setShowAddPage(true);
             }}
             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"

@@ -21,7 +21,12 @@ from app.cloud_sync import (
 )
 from app.core.analytics import get_wallet_balances
 from app.core.bills_service import create_recurring_bill, list_recurring_bills
-from app.core.budgets_service import get_monthly_budget_status, upsert_category_budget
+from app.core.budgets_service import (
+    copy_previous_month_budgets,
+    get_monthly_budget_status,
+    reorder_category_budgets,
+    upsert_category_budget,
+)
 from app.core.debts_service import create_debt, list_debts, record_debt_payment
 from app.database import (
     delete_transaction,
@@ -257,3 +262,143 @@ def test_json_snapshot_export_and_restore_endpoint(
     assert seabank["initial_balance"] == 250000.0
     assert seabank["color"] == "#FF5733"
     assert fetch_category_styles(db_path=dst_db)["Kopi"] == {"color": "#78350F", "icon": "coffee"}
+
+
+def test_turso_budget_subcategories_multitarget_and_migration(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Legacy Turso category_budgets migration keeps sort_order, subcategory, targets_json, and distinct sibling budgets."""
+    transport, cloud_conn = _make_mock_turso_transport("test-turso-budget")
+    set_custom_transport(transport)
+    reset_sync_state()
+    monkeypatch.setenv("TURSO_DATABASE_URL", "libsql://mc-budget-test.turso.io")
+    monkeypatch.setenv("TURSO_AUTH_TOKEN", "test-turso-budget")
+
+    try:
+        # Simulate legacy Turso schema before subcategory/targets_json/sort_order
+        cloud_conn.execute(
+            """
+            CREATE TABLE category_budgets (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL DEFAULT 1,
+                category TEXT NOT NULL,
+                month_key TEXT NOT NULL,
+                limit_amount REAL NOT NULL,
+                rollover_enabled BOOLEAN DEFAULT 0,
+                name TEXT DEFAULT '',
+                color TEXT DEFAULT '#0F766E',
+                period TEXT DEFAULT 'MONTHLY',
+                day_of_month INTEGER DEFAULT 1,
+                is_fix_spending BOOLEAN DEFAULT 0,
+                UNIQUE(user_id, category, month_key)
+            )
+            """
+        )
+        cloud_conn.execute(
+            """
+            INSERT INTO category_budgets (user_id, category, month_key, limit_amount, name)
+            VALUES (1, 'Kos', '2027-01', 1400000, 'Kos')
+            """
+        )
+        cloud_conn.commit()
+
+        db1 = tmp_path / "container_a.db"
+        res_pull = pull_from_turso(db1)
+        assert res_pull["enabled"] is True
+        assert get_cloud_sync_status()["last_error"] is None
+
+        # Verify remote schema has all required columns and updated UNIQUE constraint
+        cols = {str(r[1]) for r in cloud_conn.execute("PRAGMA table_info(category_budgets)").fetchall()}
+        assert {"subcategory", "targets_json", "sort_order"}.issubset(cols)
+        ddl = str(
+            cloud_conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'"
+            ).fetchone()[0]
+        )
+        assert "UNIQUE(user_id, category, subcategory, month_key)" in ddl
+
+        # Create Im3 (single subcategory), Makan (2 subcategories), Jajan (1 sibling subcategory)
+        b_im3 = upsert_category_budget(
+            category="Subscription",
+            subcategory="Im3",
+            targets=[{"category": "Subscription", "subcategory": "Im3"}],
+            month_key="2027-01",
+            limit_amount=85000.0,
+            name="Im3",
+            db_path=db1,
+        )
+        b_makan = upsert_category_budget(
+            category="Makan",
+            subcategory="",
+            targets=[
+                {"category": "Makan", "subcategory": "Lauk Pauk"},
+                {"category": "Makan", "subcategory": "Online Food"},
+            ],
+            month_key="2027-01",
+            limit_amount=750000.0,
+            name="Makan",
+            db_path=db1,
+        )
+        b_jajan = upsert_category_budget(
+            category="Makan",
+            subcategory="Jajan",
+            targets=[{"category": "Makan", "subcategory": "Jajan"}],
+            month_key="2027-01",
+            limit_amount=250000.0,
+            name="Jajan",
+            db_path=db1,
+        )
+
+        # Edit Budget Makan — must NOT overwrite or drop Budget Jajan
+        upsert_category_budget(
+            category="Makan",
+            subcategory="",
+            targets=[
+                {"category": "Makan", "subcategory": "Lauk Pauk"},
+                {"category": "Makan", "subcategory": "Online Food"},
+            ],
+            budget_id=b_makan["id"],
+            month_key="2027-01",
+            limit_amount=800000.0,
+            name="Makan",
+            db_path=db1,
+        )
+        reorder_category_budgets([b_jajan["id"], b_makan["id"], b_im3["id"]], db_path=db1)
+        assert get_cloud_sync_status()["last_error"] is None
+
+        # Copy to next month — must preserve targets & subcategories
+        copy_res = copy_previous_month_budgets("2027-02", db_path=db1)
+        assert copy_res["copied_count"] >= 3
+
+        # Fresh container pull
+        reset_sync_state()
+        db2 = tmp_path / "container_b.db"
+        pull_from_turso(db2)
+        assert get_cloud_sync_status()["last_error"] is None
+
+        status_jan = get_monthly_budget_status("2027-01", db_path=db2)
+        by_name = {it["name"]: it for it in status_jan["items"]}
+        assert by_name["Im3"]["subcategory"] == "Im3"
+        assert by_name["Im3"]["targets"] == [{"category": "Subscription", "subcategory": "Im3"}]
+        assert by_name["Makan"]["limit_amount"] == 800000.0
+        assert by_name["Makan"]["targets"] == [
+            {"category": "Makan", "subcategory": "Lauk Pauk"},
+            {"category": "Makan", "subcategory": "Online Food"},
+        ]
+        assert by_name["Jajan"]["subcategory"] == "Jajan"
+        assert by_name["Jajan"]["targets"] == [{"category": "Makan", "subcategory": "Jajan"}]
+        ordered_names = [it["name"] for it in status_jan["items"] if it["name"] != "Kos"]
+        assert ordered_names == ["Jajan", "Makan", "Im3"]
+
+        status_feb = get_monthly_budget_status("2027-02", db_path=db2)
+        feb_by_name = {it["name"]: it for it in status_feb["items"]}
+        assert feb_by_name["Im3"]["targets"] == [{"category": "Subscription", "subcategory": "Im3"}]
+        assert feb_by_name["Makan"]["targets"] == [
+            {"category": "Makan", "subcategory": "Lauk Pauk"},
+            {"category": "Makan", "subcategory": "Online Food"},
+        ]
+        assert feb_by_name["Jajan"]["targets"] == [{"category": "Makan", "subcategory": "Jajan"}]
+    finally:
+        set_custom_transport(None)
+        reset_sync_state()
+        cloud_conn.close()

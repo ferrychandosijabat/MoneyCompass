@@ -183,6 +183,7 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
         period TEXT DEFAULT 'MONTHLY',
         day_of_month INTEGER DEFAULT 1,
         is_fix_spending BOOLEAN DEFAULT 0,
+        sort_order INTEGER DEFAULT 0,
         UNIQUE(user_id, category, subcategory, month_key)
     )
     """,
@@ -535,6 +536,8 @@ def _ensure_remote_turso_schema() -> None:
         and "UNIQUE(user_id, category, subcategory, month_key)" not in budget_ddl
     )
     for tbl, col, col_def in CLOUD_ALTER_MIGRATIONS:
+        if tbl == "category_budgets" and (needs_unique_rebuild or needs_budget_sub_rebuild):
+            continue
         if col not in existing_cols_by_table.get(tbl, set()):
             alter_stmts.append((f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}", ()))
     if needs_unique_rebuild:
@@ -567,9 +570,10 @@ def _ensure_remote_turso_schema() -> None:
         uid_expr = "COALESCE(user_id, 1)" if "user_id" in b_cols else "1"
         sub_expr = "COALESCE(subcategory, '')" if "subcategory" in b_cols else "''"
         tgt_expr = "COALESCE(targets_json, '')" if "targets_json" in b_cols else "''"
+        ord_expr = "COALESCE(sort_order, 0)" if "sort_order" in b_cols else "0"
         budget_rebuild_sqls = (
-            "CREATE TABLE IF NOT EXISTS category_budgets_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, subcategory TEXT DEFAULT '', targets_json TEXT DEFAULT '', month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, UNIQUE(user_id, category, subcategory, month_key))",
-            f"INSERT OR IGNORE INTO category_budgets_v6 (id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending) SELECT id, {uid_expr}, category, {sub_expr}, {tgt_expr}, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0) FROM category_budgets",
+            "CREATE TABLE IF NOT EXISTS category_budgets_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, subcategory TEXT DEFAULT '', targets_json TEXT DEFAULT '', month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, category, subcategory, month_key))",
+            f"INSERT OR IGNORE INTO category_budgets_v6 (id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending, sort_order) SELECT id, {uid_expr}, category, {sub_expr}, {tgt_expr}, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0), {ord_expr} FROM category_budgets",
             "DROP TABLE category_budgets",
             "ALTER TABLE category_budgets_v6 RENAME TO category_budgets",
         )

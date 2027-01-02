@@ -533,14 +533,16 @@ def copy_previous_month_budgets(
         prev_rows = conn.execute(
             """
             SELECT category, COALESCE(subcategory, '') AS subcategory,
+                   COALESCE(targets_json, '') AS targets_json,
                    limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
                    COALESCE(day_of_month, 1) AS day_of_month,
-                   COALESCE(is_fix_spending, 0) AS is_fix_spending
+                   COALESCE(is_fix_spending, 0) AS is_fix_spending,
+                   COALESCE(sort_order, 0) AS sort_order
             FROM category_budgets
             WHERE user_id = ? AND month_key = ?
-            ORDER BY category ASC, subcategory ASC
+            ORDER BY COALESCE(sort_order, 0) ASC, category ASC, subcategory ASC
             """,
             (uid, prev_mk),
         ).fetchall()
@@ -558,6 +560,7 @@ def copy_previous_month_budgets(
         for row in prev_rows:
             cat = str(row["category"]).strip()
             sub = str(row["subcategory"] or "").strip()
+            tgt_json = str(row["targets_json"] or "").strip()
             if not cat or cat.lower() == "transfer":
                 continue
             if (cat, sub) in existing_keys and not overwrite:
@@ -571,23 +574,26 @@ def copy_previous_month_budgets(
             conn.execute(
                 """
                 INSERT INTO category_budgets (
-                    user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
-                    name, color, period, day_of_month, is_fix_spending
+                    user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
+                    name, color, period, day_of_month, is_fix_spending, sort_order
                 )
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
+                    targets_json = excluded.targets_json,
                     limit_amount = excluded.limit_amount,
                     rollover_enabled = excluded.rollover_enabled,
                     name = excluded.name,
                     color = excluded.color,
                     period = excluded.period,
                     day_of_month = excluded.day_of_month,
-                    is_fix_spending = excluded.is_fix_spending
+                    is_fix_spending = excluded.is_fix_spending,
+                    sort_order = excluded.sort_order
                 """,
                 (
                     uid,
                     cat,
                     sub,
+                    tgt_json,
                     mk,
                     float(row["limit_amount"]),
                     roll_flag,
@@ -596,6 +602,7 @@ def copy_previous_month_budgets(
                     str(row["period"] or "MONTHLY"),
                     int(row["day_of_month"] or 1),
                     int(bool(row["is_fix_spending"])),
+                    int(row["sort_order"] or 0),
                 ),
             )
             copied_count += 1

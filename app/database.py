@@ -713,6 +713,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
         ).fetchone()
         if budget_sql_row and budget_sql_row[0] and "UNIQUE(user_id, category, subcategory, month_key)" not in str(budget_sql_row[0]):
             b_uid_expr = "COALESCE(user_id, 1)" if "user_id" in budget_cols else "1"
+            b_tgt_expr = "COALESCE(targets_json, '')" if "targets_json" in budget_cols else "''"
+            b_ord_expr = "COALESCE(sort_order, 0)" if "sort_order" in budget_cols else "0"
             conn.execute(
                 """
                 CREATE TABLE category_budgets_sub (
@@ -720,6 +722,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     user_id INTEGER NOT NULL DEFAULT 1,
                     category TEXT NOT NULL,
                     subcategory TEXT DEFAULT '',
+                    targets_json TEXT DEFAULT '',
                     month_key TEXT NOT NULL,
                     limit_amount REAL NOT NULL CHECK(limit_amount > 0),
                     rollover_enabled BOOLEAN DEFAULT 0,
@@ -728,6 +731,7 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     period TEXT DEFAULT 'MONTHLY',
                     day_of_month INTEGER DEFAULT 1,
                     is_fix_spending BOOLEAN DEFAULT 0,
+                    sort_order INTEGER DEFAULT 0,
                     UNIQUE(user_id, category, subcategory, month_key)
                 )
                 """
@@ -735,14 +739,14 @@ def init_db(db_path: Path | str | None = None) -> Path:
             conn.execute(
                 f"""
                 INSERT OR IGNORE INTO category_budgets_sub (
-                    id, user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
-                    name, color, period, day_of_month, is_fix_spending
+                    id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
+                    name, color, period, day_of_month, is_fix_spending, sort_order
                 )
                 SELECT
-                    id, {b_uid_expr}, category, COALESCE(subcategory, ''), month_key,
+                    id, {b_uid_expr}, category, COALESCE(subcategory, ''), {b_tgt_expr}, month_key,
                     limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''),
                     COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
-                    COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0)
+                    COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0), {b_ord_expr}
                 FROM category_budgets
                 """
             )
@@ -961,6 +965,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
                     category TEXT NOT NULL,
+                    subcategory TEXT DEFAULT '',
+                    targets_json TEXT DEFAULT '',
                     month_key TEXT NOT NULL,
                     limit_amount REAL NOT NULL CHECK(limit_amount > 0),
                     rollover_enabled BOOLEAN DEFAULT 0,
@@ -969,12 +975,20 @@ def init_db(db_path: Path | str | None = None) -> Path:
                     period TEXT DEFAULT 'MONTHLY',
                     day_of_month INTEGER DEFAULT 1,
                     is_fix_spending BOOLEAN DEFAULT 0,
-                    UNIQUE(user_id, category, month_key)
+                    sort_order INTEGER DEFAULT 0,
+                    UNIQUE(user_id, category, subcategory, month_key)
                 );
-                INSERT INTO category_budgets_v5 (id, user_id, category, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending)
-                SELECT id, COALESCE(user_id, 1), category, month_key, limit_amount, COALESCE(rollover_enabled, 0),
-                       COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
-                       COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0)
+                INSERT INTO category_budgets_v5 (
+                    id, user_id, category, subcategory, targets_json, month_key,
+                    limit_amount, rollover_enabled, name, color, period, day_of_month,
+                    is_fix_spending, sort_order
+                )
+                SELECT id, COALESCE(user_id, 1), category, COALESCE(subcategory, ''),
+                       COALESCE(targets_json, ''), month_key, limit_amount,
+                       COALESCE(rollover_enabled, 0), COALESCE(name, ''),
+                       COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'),
+                       COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0),
+                       COALESCE(sort_order, 0)
                 FROM category_budgets;
                 DROP TABLE category_budgets;
                 ALTER TABLE category_budgets_v5 RENAME TO category_budgets;
