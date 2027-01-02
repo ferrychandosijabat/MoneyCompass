@@ -757,6 +757,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
         budget_cols_after = {r[1] for r in conn.execute("PRAGMA table_info(category_budgets)").fetchall()}
         if "targets_json" not in budget_cols_after:
             conn.execute("ALTER TABLE category_budgets ADD COLUMN targets_json TEXT DEFAULT ''")
+        if "sort_order" not in budget_cols_after:
+            conn.execute("ALTER TABLE category_budgets ADD COLUMN sort_order INTEGER DEFAULT 0")
 
         bill_cols = {r[1] for r in conn.execute("PRAGMA table_info(recurring_bills)").fetchall()}
         if "future_preview_enabled" not in bill_cols:

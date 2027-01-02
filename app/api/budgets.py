@@ -12,6 +12,7 @@ from app.core.budgets_service import (
     copy_previous_month_budgets,
     delete_category_budget,
     get_monthly_budget_status,
+    reorder_category_budgets,
     upsert_category_budget,
 )
 from app.database import (
@@ -115,6 +116,16 @@ def copy_previous_budgets(payload: BudgetCopyPreviousRequest) -> dict[str, Any]:
         return {**copy_res, "status": status}
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+class BudgetReorderRequest(BaseModel):
+    ordered_ids: list[int]
+
+
+@router.put("/reorder")
+def reorder_budgets(payload: BudgetReorderRequest) -> dict[str, bool]:
+    reorder_category_budgets(payload.ordered_ids)
+    return {"reordered": True}
 
 
 @router.delete("/{budget_id}")

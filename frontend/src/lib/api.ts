@@ -403,6 +403,13 @@ export async function reorderCategoriesApi(orderedNames: string[]): Promise<void
   });
 }
 
+export async function reorderBudgetsApi(orderedIds: number[]): Promise<void> {
+  await apiFetch("/api/budgets/reorder", {
+    method: "PUT",
+    body: JSON.stringify({ ordered_ids: orderedIds }),
+  });
+}
+
 export async function fetchSubcategories(categoryName?: string): Promise<SubcategoryItem[]> {
   const qs = categoryName ? `?category_name=${encodeURIComponent(categoryName)}` : "";
   const res = await apiFetch<{ items: SubcategoryItem[] }>(`/api/subcategories${qs}`);

@@ -727,38 +727,8 @@ export const RecurringBills: React.FC = () => {
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h3 className="text-base font-bold text-slate-900">{bill.title}</h3>
-                  <span
-                    className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${
-                      BILL_BADGE[bill.due_status]
-                    }`}
-                  >
-                    {bill.due_status}
-                  </span>
-                  {bill.future_preview_enabled !== false && (
-                    <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
-                      Kalender
-                    </span>
-                  )}
-                  {activeSummary?.paid_bill_ids?.includes(bill.id) && (
-                    <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                      {isInc ? "Tercatat Bulan Ini" : "Lunas Bulan Ini"}
-                    </span>
-                  )}
-                  {bill.is_active === false && (
-                    <span className="rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                      Nonaktif
-                    </span>
-                  )}
-                </div>
+                <h3 className="truncate text-base font-bold text-slate-900">{bill.title}</h3>
                 <p className="mt-1 text-xs text-slate-600">
-                  {bill.subcategory ? `${bill.category} · ${bill.subcategory}` : bill.category} · {bill.wallet} · {bill.frequency}
-                  {bill.frequency === "MONTHLY" || bill.frequency === "YEARLY"
-                    ? ` (tgl ${bill.due_day})`
-                    : ""}
-                </p>
-                <p className="mt-1 text-xs text-slate-700">
                   Jadwal: <strong>{bill.next_due_date}</strong> (
                   {bill.days_until_due < 0
                     ? `telat ${Math.abs(bill.days_until_due)} hari`

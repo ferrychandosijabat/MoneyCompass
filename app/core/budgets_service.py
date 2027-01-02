@@ -262,6 +262,21 @@ def delete_category_budget(budget_id: int, db_path: Path | str | None = None) ->
         return cur.rowcount > 0
 
 
+def reorder_category_budgets(
+    ordered_ids: list[int], db_path: Path | str | None = None
+) -> None:
+    """Persist display sort_order for category budgets."""
+    resolved = db_path or DEFAULT_DB_PATH
+    init_db(resolved)
+    uid = get_current_user_id()
+    with get_connection(resolved) as conn:
+        for idx, bid in enumerate(ordered_ids):
+            conn.execute(
+                "UPDATE category_budgets SET sort_order = ? WHERE id = ? AND user_id = ?",
+                (idx, int(bid), uid),
+            )
+
+
 def list_category_budgets(
     month_key: str, db_path: Path | str | None = None
 ) -> list[dict[str, Any]]:
@@ -320,10 +335,11 @@ def get_monthly_budget_status(
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
                    COALESCE(day_of_month, 1) AS day_of_month,
-                   COALESCE(is_fix_spending, 0) AS is_fix_spending
+                   COALESCE(is_fix_spending, 0) AS is_fix_spending,
+                   COALESCE(sort_order, 0) AS sort_order
             FROM category_budgets
             WHERE user_id = ? AND month_key = ?
-            ORDER BY COALESCE(is_fix_spending, 0) ASC, category ASC, subcategory ASC
+            ORDER BY COALESCE(sort_order, 0) ASC, COALESCE(is_fix_spending, 0) ASC, category ASC, subcategory ASC
             """,
             (uid, mk),
         ).fetchall()

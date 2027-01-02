@@ -9,13 +9,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpDown, ChevronRight, Copy, Loader2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage, CategoryTarget } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { ReorderListSheet } from "../components/ReorderListSheet";
 import {
   apiFetch,
   BudgetItem,
@@ -27,6 +28,7 @@ import {
   fetchCategoryDetails,
   fetchWallets,
   formatIDR,
+  reorderBudgetsApi,
   TransactionRow,
 } from "../lib/api";
 import { useTheme } from "../lib/theme";
@@ -112,6 +114,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
   const [editingBudgetMode, setEditingBudgetMode] = useState(false);
   const [editingBudgetId, setEditingBudgetId] = useState<number | null>(null);
   const [selectedTargets, setSelectedTargets] = useState<CategoryTarget[]>([]);
+  const [reorderOpen, setReorderOpen] = useState(false);
   const [pendingDeleteBudget, setPendingDeleteBudget] = useState<BudgetItem | null>(null);
   const {
     draft: budgetDraft,
@@ -758,6 +761,17 @@ export const Budgets: React.FC<BudgetsProps> = ({
     const isOver = detailBudget.remaining_amount < 0;
     const elapsedDays = Math.max(1, detailChartData.length);
     const avgPerDay = detailBudget.spent_amount / elapsedDays;
+    const nowMk = currentMonthKey();
+    const remainingDaysInclusive =
+      monthKey < nowMk
+        ? 0
+        : monthKey === nowMk
+        ? Math.max(1, bounds.daysInMonth - new Date().getDate() + 1)
+        : bounds.daysInMonth;
+    const availablePerDay =
+      remainingDaysInclusive > 0
+        ? Math.max(0, detailBudget.remaining_amount) / remainingDaysInclusive
+        : 0;
     const targetListLabel =
       detailBudget.targets && detailBudget.targets.length > 0
         ? detailBudget.targets
@@ -885,7 +899,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <AreaChart
                 data={detailChartData}
-                margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
+                margin={{ top: 10, right: 20, left: -12, bottom: 0 }}
               >
                 <defs>
                   <linearGradient id="budgetSpendGrad" x1="0" y1="0" x2="0" y2="1">
@@ -897,7 +911,14 @@ export const Budgets: React.FC<BudgetsProps> = ({
                 <XAxis
                   dataKey="label"
                   tick={{ fontSize: 10 }}
-                  interval={Math.max(1, Math.floor(detailChartData.length / 4))}
+                  ticks={
+                    detailChartData.length > 1
+                      ? [detailChartData[0].label, detailChartData[detailChartData.length - 1].label]
+                      : detailChartData.length === 1
+                      ? [detailChartData[0].label]
+                      : undefined
+                  }
+                  interval={0}
                 />
                 <YAxis
                   tick={{ fontSize: 10 }}
@@ -948,11 +969,27 @@ export const Budgets: React.FC<BudgetsProps> = ({
               </AreaChart>
             </ResponsiveContainer>
           </div>
-          <div className="border-t border-slate-100 pt-3">
-            <div className="text-xs text-slate-500">Rata-rata per hari</div>
-            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-slate-900">
-              {formatIDR(avgPerDay)}
+          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-3">
+            <div>
+              <div className="text-xs text-slate-500">Rata-rata per hari</div>
+              <div className="mt-0.5 text-lg font-extrabold tabular-nums text-slate-900">
+                {formatIDR(avgPerDay)}
+              </div>
             </div>
+            {remainingDaysInclusive > 0 && (
+              <div className="text-right">
+                <div className="text-xs text-slate-500">
+                  Tersedia per hari ({remainingDaysInclusive} hr)
+                </div>
+                <div
+                  className={`mt-0.5 text-lg font-extrabold tabular-nums ${
+                    isOver ? "text-red-500" : "text-emerald-600"
+                  }`}
+                >
+                  {formatIDR(availablePerDay)}
+                </div>
+              </div>
+            )}
           </div>
         </div>
 
@@ -1065,6 +1102,16 @@ export const Budgets: React.FC<BudgetsProps> = ({
             <Copy className="h-3.5 w-3.5" />
             Salin Bulan Lalu
           </button>
+          {data && data.items.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setReorderOpen(true)}
+              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              <ArrowUpDown className="h-3.5 w-3.5" />
+              Atur Urutan
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -1118,47 +1165,28 @@ export const Budgets: React.FC<BudgetsProps> = ({
                 className="cursor-pointer rounded-xl border p-4 shadow-sm transition hover:border-teal-500/60"
                 style={cardSurfaceStyle(accentColor, false, isDark)}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex min-w-0 flex-1 items-center gap-2.5">
                     <div
-                      className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
+                      className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-white"
                       style={{ backgroundColor: accentColor }}
                     >
                       <CategoryIcon icon={catStyle?.icon || "tag"} className="h-4 w-4" />
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <h3 className="flex items-center gap-1.5 text-base font-bold text-slate-900">
-                        <span className="truncate">{item.name || item.subcategory || item.category}</span>
-                        {item.is_fix_spending && (
-                          <span className="shrink-0 rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
-                            FIX
-                          </span>
-                        )}
-                      </h3>
-                      <div className="truncate text-xs text-slate-500">
-                        {item.targets && item.targets.length > 1
-                          ? `${item.targets
-                              .map((t) => (t.subcategory ? t.subcategory : t.category))
-                              .join(", ")} · `
-                          : item.subcategory
-                          ? `${item.category} · ${item.subcategory} · `
-                          : item.name && item.name !== item.category
-                          ? `${item.category} · `
-                          : ""}
-                        Batas: {formatIDR(item.limit_amount)}
-                        {item.rollover_amount > 0 &&
-                          ` + Rollover ${formatIDR(item.rollover_amount)}`}
-                      </div>
-                    </div>
+                    <h3 className="flex min-w-0 items-center gap-1.5 text-base font-bold text-slate-900">
+                      <span className="truncate">{item.name || item.subcategory || item.category}</span>
+                    </h3>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
-                    <span
-                      className={`whitespace-nowrap rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                        BADGE_CLASS[item.status]
-                      }`}
-                    >
-                      {item.status}
-                    </span>
+                    {item.status === "OVER BUDGET" && (
+                      <span
+                        className={`whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${
+                          BADGE_CLASS[item.status]
+                        }`}
+                      >
+                        {item.status}
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={(e) => {
@@ -1271,6 +1299,26 @@ export const Budgets: React.FC<BudgetsProps> = ({
           setPendingDeleteBudget(null);
         }}
         onCancel={() => setPendingDeleteBudget(null)}
+      />
+
+      <ReorderListSheet
+        open={reorderOpen}
+        onClose={() => setReorderOpen(false)}
+        title="Atur Urutan Anggaran"
+        items={(data?.items || []).map((item) => {
+          const catStyle = data?.category_styles?.[item.category];
+          return {
+            key: String(item.id),
+            label: item.name || item.subcategory || item.category,
+            color: catStyle?.color || "#0F766E",
+            iconNode: <CategoryIcon icon={catStyle?.icon || "tag"} className="h-4 w-4" />,
+          };
+        })}
+        onSave={async (orderedKeys) => {
+          await reorderBudgetsApi(orderedKeys.map((k) => Number(k)));
+          notifyFeedback("success", "Urutan anggaran berhasil disimpan.");
+          await loadBudgets(monthKey);
+        }}
       />
     </div>
   );
