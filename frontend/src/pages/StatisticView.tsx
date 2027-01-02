@@ -28,6 +28,7 @@ import {
   Preferences,
   TransactionRow,
 } from "../lib/api";
+import { useTheme } from "../lib/theme";
 
 interface StatisticViewProps {
   monthKey: string;
@@ -69,7 +70,18 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
   const [catStyles, setCatStyles] = useState<Record<string, CategoryStyle>>({});
   const [walletStyles, setWalletStyles] = useState<Record<string, CategoryStyle>>({});
 
+  const { theme } = useTheme();
+  const isDark = theme === "dark";
   const dateLocale = preferences.language === "en" ? "en-US" : "id-ID";
+  const tooltipStyle: React.CSSProperties = {
+    backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+    border: isDark ? "1px solid #334155" : "1px solid #E2E8F0",
+    borderRadius: "10px",
+    boxShadow: "0 10px 25px rgba(0, 0, 0, 0.25)",
+    color: isDark ? "#F8FAFC" : "#0F172A",
+    fontSize: "12px",
+    padding: "8px 12px",
+  };
 
   const loadAll = async () => {
     setLoading(true);
@@ -339,7 +351,24 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
                       : String(v)
                   }
                 />
-                <Tooltip formatter={(v: number) => formatIDR(v)} />
+                <Tooltip
+                  formatter={(v: number) => formatIDR(v)}
+                  contentStyle={tooltipStyle}
+                  labelStyle={{
+                    color: isDark ? "#CBD5E1" : "#334155",
+                    fontWeight: 700,
+                    marginBottom: "4px",
+                  }}
+                  itemStyle={{
+                    fontWeight: 600,
+                    padding: "1px 0",
+                  }}
+                  cursor={{
+                    fill: isDark
+                      ? "rgba(148, 163, 184, 0.14)"
+                      : "rgba(15, 23, 42, 0.06)",
+                  }}
+                />
                 <Bar
                   dataKey="income"
                   name="Income"
@@ -429,7 +458,24 @@ export const StatisticView: React.FC<StatisticViewProps> = ({
                       <Cell key={entry.category} fill={entry.color || "#0F766E"} />
                     ))}
                   </Pie>
-                  <Tooltip formatter={(v: number) => formatIDR(v)} />
+                  <Tooltip
+                  formatter={(v: number) => formatIDR(v)}
+                  contentStyle={tooltipStyle}
+                  labelStyle={{
+                    color: isDark ? "#CBD5E1" : "#334155",
+                    fontWeight: 700,
+                    marginBottom: "4px",
+                  }}
+                  itemStyle={{
+                    fontWeight: 600,
+                    padding: "1px 0",
+                  }}
+                  cursor={{
+                    fill: isDark
+                      ? "rgba(148, 163, 184, 0.14)"
+                      : "rgba(15, 23, 42, 0.06)",
+                  }}
+                />
                 </PieChart>
               </ResponsiveContainer>
             </div>

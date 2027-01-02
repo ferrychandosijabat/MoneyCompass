@@ -217,6 +217,60 @@ def get_upcoming_bills(
     return [b for b in bills if b["days_until_due"] <= b["auto_remind_days"]]
 
 
+def get_bills_monthly_summary(
+    month_key: str | None = None,
+    reference_date: date | None = None,
+    db_path: Path | str | None = None,
+) -> dict[str, Any]:
+    """Compute total recurring bills, paid this month, and unpaid this month."""
+    resolved = db_path or DEFAULT_DB_PATH
+    init_db(resolved)
+    uid = get_current_user_id()
+    ref_d = reference_date or date.today()
+    mk = (month_key or ref_d.strftime("%Y-%m")).strip()[:7]
+
+    active_bills = list_recurring_bills(active_only=True, reference_date=ref_d, db_path=resolved)
+    total_amount = sum(float(b["amount"]) for b in active_bills)
+
+    with get_connection(resolved) as conn:
+        paid_rows = conn.execute(
+            """
+            SELECT source_file, amount
+            FROM transactions
+            WHERE user_id = ?
+              AND type = 'Expense'
+              AND source_file LIKE 'recurring_bill:%'
+              AND SUBSTR(timestamp, 1, 7) = ?
+            """,
+            (uid, mk),
+        ).fetchall()
+
+    paid_bill_ids: set[int] = set()
+    paid_amount = 0.0
+    for r in paid_rows:
+        paid_amount += abs(float(r["amount"] or 0.0))
+        sf = str(r["source_file"] or "")
+        if ":" in sf:
+            try:
+                paid_bill_ids.add(int(sf.split(":", 1)[1]))
+            except ValueError:
+                pass
+
+    unpaid_bills = [b for b in active_bills if int(b["id"]) not in paid_bill_ids]
+    unpaid_amount = sum(float(b["amount"]) for b in unpaid_bills)
+
+    return {
+        "month_key": mk,
+        "total_bills_amount": round(total_amount, 2),
+        "total_bills_count": len(active_bills),
+        "paid_this_month_amount": round(paid_amount, 2),
+        "paid_this_month_count": len(paid_bill_ids),
+        "unpaid_this_month_amount": round(unpaid_amount, 2),
+        "unpaid_this_month_count": len(unpaid_bills),
+        "paid_bill_ids": sorted(paid_bill_ids),
+    }
+
+
 def generate_future_bill_occurrences(
     start_date: date,
     end_date: date,

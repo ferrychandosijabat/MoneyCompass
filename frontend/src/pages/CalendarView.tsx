@@ -333,8 +333,9 @@ export const CalendarView: React.FC<CalendarViewProps> = ({
                       </span>
                       <div className="min-w-0">
                         <div className="truncate font-bold text-slate-900">
-                          {tx.category}
-                          {tx.subcategory ? ` · ${tx.subcategory}` : ""}
+                          {tx.memo?.trim()
+                            ? tx.memo.trim()
+                            : tx.subcategory?.trim() || tx.category}
                         </div>
                         <div className="truncate text-[11px] text-slate-500">
                           {tx.memo || tx.wallet_raw} · {tx.wallet_raw}

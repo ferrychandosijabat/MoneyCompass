@@ -313,20 +313,18 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                 const isTransferAll = t.type === "Transfer" && !isSingleWallet;
                 const catStyle = categoryStyles?.[t.category];
                 const iconBg = resolveTransactionIconBg(t, categoryStyles, walletStyles);
-                const primaryBase = t.memo?.trim()
+                const primaryTitle = t.memo?.trim()
                   ? t.memo.trim()
-                  : t.category;
-                const primaryTitle = t.subcategory
-                  ? `${primaryBase} · ${t.subcategory}`
-                  : primaryBase;
+                  : t.subcategory?.trim() || t.category;
+                const catDisplay = t.subcategory?.trim() || t.category;
                 const showCatInSub =
                   Boolean(t.memo?.trim()) &&
-                  t.memo.trim().toLowerCase() !== t.category.toLowerCase() &&
+                  t.memo.trim().toLowerCase() !== catDisplay.toLowerCase() &&
                   t.type !== "Transfer";
                 const subtitle = isSingleWallet
                   ? `${t.wallet_direction || t.type} · ${t.wallet_raw}`
                   : showCatInSub
-                  ? `${t.wallet_raw} · ${t.category}`
+                  ? `${t.wallet_raw} · ${catDisplay}`
                   : t.wallet_raw;
                 const timePart = t.date_display.includes(",")
                   ? t.date_display.split(",").slice(1).join(",").trim()
@@ -358,17 +356,23 @@ export const DailyTransactionList: React.FC<DailyTransactionListProps> = ({
                     }}
                     className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3 transition ${
                       isSelected
-                        ? "bg-teal-50 ring-1 ring-inset ring-teal-500/40"
-                        : "hover:bg-slate-50"
+                        ? "border-l-4 border-l-teal-500 bg-teal-100/90 pl-3 ring-1 ring-inset ring-teal-500/60 dark:bg-teal-900/50"
+                        : "border-l-4 border-l-transparent pl-3 hover:bg-slate-50"
                     }`}
                   >
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       {selectMode && (
-                        <span className="shrink-0 text-teal-700">
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition ${
+                            isSelected
+                              ? "border-teal-500 bg-teal-600 text-white shadow-sm"
+                              : "border-slate-400 bg-transparent text-slate-400"
+                          }`}
+                        >
                           {isSelected ? (
                             <CheckSquare className="h-4 w-4" />
                           ) : (
-                            <Square className="h-4 w-4 text-slate-400" />
+                            <Square className="h-3.5 w-3.5 opacity-0" />
                           )}
                         </span>
                       )}

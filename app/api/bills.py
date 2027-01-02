@@ -12,6 +12,7 @@ from app.core.bills_service import (
     create_recurring_bill,
     delete_recurring_bill,
     generate_future_bill_occurrences,
+    get_bills_monthly_summary,
     get_upcoming_bills,
     list_recurring_bills,
     pay_recurring_bill,
@@ -64,6 +65,7 @@ def get_bills(
     upcoming_only: bool = Query(default=False),
     active_only: bool = Query(default=False),
     ref_date: str | None = Query(default=None),
+    month: str | None = Query(default=None),
 ) -> dict[str, Any]:
     ref_dt = date.fromisoformat(ref_date) if ref_date else date.today()
     if upcoming_only:
@@ -73,6 +75,7 @@ def get_bills(
     return {
         "items": items,
         "count": len(items),
+        "summary": get_bills_monthly_summary(month_key=month, reference_date=ref_dt),
         "categories": fetch_known_categories(include_transfer=False),
     }
 

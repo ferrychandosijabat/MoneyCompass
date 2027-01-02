@@ -38,8 +38,27 @@ const FALLBACK_CATEGORIES = [
   "Others",
 ];
 
+interface BillsMonthlySummary {
+  month_key: string;
+  total_bills_amount: number;
+  total_bills_count: number;
+  paid_this_month_amount: number;
+  paid_this_month_count: number;
+  unpaid_this_month_amount: number;
+  unpaid_this_month_count: number;
+  paid_bill_ids: number[];
+}
+
+function getTodayIsoLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+    d.getDate()
+  ).padStart(2, "0")}`;
+}
+
 export const RecurringBills: React.FC = () => {
   const [bills, setBills] = useState<RecurringBill[]>([]);
+  const [summary, setSummary] = useState<BillsMonthlySummary | null>(null);
   const [categories, setCategories] = useState<string[]>(FALLBACK_CATEGORIES);
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
   const [walletList, setWalletList] = useState<WalletBalance[]>([]);
@@ -56,16 +75,16 @@ export const RecurringBills: React.FC = () => {
     clearDraft: clearBillDraft,
     confirmAndDiscard: confirmDiscardBill,
   } = useFormDraft(
-    "mc_draft_bills_form",
+    "mc_draft_bills_form_v2",
     {
-      title: "Kos",
-      category: "Kos",
+      title: "",
+      category: "",
       subcategory: "",
-      wallet: "GoPay",
-      amount: "1400000",
+      wallet: "",
+      amount: "",
       frequency: "MONTHLY" as "MONTHLY" | "WEEKLY" | "YEARLY",
-      dueDay: "1",
-      nextDue: new Date().toISOString().slice(0, 10),
+      dueDay: "",
+      nextDue: getTodayIsoLocal(),
       remindDays: "3",
     },
     ["title", "category", "amount", "dueDay", "nextDue"]
@@ -84,26 +103,27 @@ export const RecurringBills: React.FC = () => {
 
   const loadBills = async () => {
     setError(null);
+    const activeMonth = getTodayIsoLocal().slice(0, 7);
     try {
       const [res, wals, cRes] = await Promise.all([
-        apiFetch<{ items: RecurringBill[]; categories?: string[] }>("/api/bills"),
+        apiFetch<{
+          items: RecurringBill[];
+          summary?: BillsMonthlySummary;
+          categories?: string[];
+        }>(`/api/bills?month=${encodeURIComponent(activeMonth)}`),
         fetchWallets(true).catch(() => []),
         fetchCategoryDetails("Semua").catch(() => ({ details: [] as CategoryDetail[] })),
       ]);
       setBills(res.items);
+      if (res.summary) setSummary(res.summary);
       if (wals.length > 0) {
         setWalletList(wals);
-        const wNames = wals.map((w) => w.name);
-        if (!wNames.includes(wallet)) setBillField("wallet", wNames[0]);
       }
       if (cRes.details && cRes.details.length > 0) {
         setCatDetails(cRes.details);
       }
       if (res.categories && res.categories.length > 0) {
         setCategories(res.categories);
-        if (category !== "__UNLISTED__" && !res.categories.includes(category)) {
-          setBillField("category", res.categories[0]);
-        }
       }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Gagal memuat tagihan.");
@@ -127,7 +147,17 @@ export const RecurringBills: React.FC = () => {
 
   const openCreateBill = () => {
     setEditingBillId(null);
-    setBillField("subcategory", "");
+    clearBillDraft({
+      title: "",
+      category: "",
+      subcategory: "",
+      wallet: walletList[0]?.name || "",
+      amount: "",
+      frequency: "MONTHLY",
+      dueDay: "",
+      nextDue: getTodayIsoLocal(),
+      remindDays: "3",
+    });
     setFuturePreview(true);
     setBillActive(true);
     setError(null);
@@ -155,16 +185,33 @@ export const RecurringBills: React.FC = () => {
     e.preventDefault();
     setError(null);
     setMsg(null);
+    if (!title.trim()) {
+      setError("Nama tagihan wajib diisi.");
+      return;
+    }
+    if (!category) {
+      setError("Kategori wajib dipilih.");
+      return;
+    }
+    if (!wallet) {
+      setError("Dompet default wajib dipilih.");
+      return;
+    }
+    const parsedAmt = parseFloat(amount);
+    if (!parsedAmt || parsedAmt <= 0) {
+      setError("Estimasi nominal harus lebih dari 0.");
+      return;
+    }
     const resolvedCat =
       category === "__UNLISTED__" || !categories.includes(category) ? "Others" : category;
     const payload = {
-      title,
+      title: title.trim(),
       category: resolvedCat,
       subcategory,
       wallet,
-      amount: parseFloat(amount),
+      amount: parsedAmt,
       frequency,
-      due_day: parseInt(dueDay, 10) || 1,
+      due_day: parseInt(dueDay, 10) || parseInt(nextDue.slice(8, 10), 10) || 1,
       next_due_date: nextDue,
       auto_remind_days: parseInt(remindDays, 10) || 3,
       is_active: billActive,
@@ -185,7 +232,15 @@ export const RecurringBills: React.FC = () => {
         notifyFeedback("success", `Tagihan "${title}" berhasil ditambahkan.`);
       }
       clearBillDraft({
-        nextDue: new Date().toISOString().slice(0, 10),
+        title: "",
+        category: "",
+        subcategory: "",
+        wallet: walletList[0]?.name || "",
+        amount: "",
+        frequency: "MONTHLY",
+        dueDay: "",
+        nextDue: getTodayIsoLocal(),
+        remindDays: "3",
       });
       setEditingBillId(null);
       setShowAddPage(false);
@@ -233,21 +288,61 @@ export const RecurringBills: React.FC = () => {
 
   const triggerLocalNotification = async () => {
     if (!("Notification" in window)) {
-      setMsg("Browser ini tidak mendukung notifikasi web lokal.");
+      const m = "Browser ini tidak mendukung notifikasi web lokal.";
+      setError(m);
+      notifyFeedback("error", m);
       return;
     }
-    const perm = await Notification.requestPermission();
-    if (perm !== "granted") {
-      setError("Izin notifikasi ditolak browser.");
-      return;
-    }
-    const dueCount = bills.filter((b) => b.days_until_due <= b.auto_remind_days).length;
-    new Notification("Money Compass Tagihan Rutin", {
-      body:
+    try {
+      let perm = Notification.permission;
+      if (perm === "default") {
+        perm = await Notification.requestPermission();
+      }
+      if (perm !== "granted") {
+        const m = "Izin notifikasi ditolak browser. Aktifkan izin notifikasi di pengaturan situs.";
+        setError(m);
+        notifyFeedback("error", m);
+        return;
+      }
+      const dueCount = bills.filter(
+        (b) => b.is_active !== false && b.days_until_due <= b.auto_remind_days
+      ).length;
+      const bodyText =
         dueCount > 0
           ? `Ada ${dueCount} tagihan mendekati atau melewati jatuh tempo.`
-          : "Semua tagihan rutin aman terjadwal.",
-    });
+          : "Semua tagihan rutin aman terjadwal.";
+      const notifOptions: NotificationOptions = {
+        body: bodyText,
+        icon: "/icons/icon-192.png",
+        badge: "/icons/icon-192.png",
+        tag: "mc-recurring-reminder",
+      };
+
+      // Android Chrome & installed PWAs require ServiceWorkerRegistration.showNotification()
+      let shown = false;
+      if ("serviceWorker" in navigator) {
+        try {
+          const reg = await navigator.serviceWorker.ready;
+          if (reg && typeof reg.showNotification === "function") {
+            await reg.showNotification("Money Compass · Tagihan Rutin", notifOptions);
+            shown = true;
+          }
+        } catch {
+          // fallback below
+        }
+      }
+      if (!shown) {
+        new Notification("Money Compass · Tagihan Rutin", notifOptions);
+      }
+      notifyFeedback("success", "Notifikasi pengingat dikirim.");
+    } catch (e) {
+      const m =
+        e instanceof Error
+          ? `Gagal mengirim notifikasi: ${e.message}`
+          : "Gagal mengirim notifikasi.";
+      setError(m);
+      notifyFeedback("error", m);
+    }
   };
 
   if (pickerView === "category") {
@@ -295,7 +390,45 @@ export const RecurringBills: React.FC = () => {
           Kembali
         </button>
 
-        {error && (
+        {summary && (
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Total Tagihan
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-slate-900">
+              {formatIDR(summary.total_bills_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              {summary.total_bills_count} tagihan aktif
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+              Sudah Dibayar
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-emerald-800">
+              {formatIDR(summary.paid_this_month_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-emerald-700">
+              {summary.paid_this_month_count} bulan ini
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+              Belum Dibayar
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-amber-900">
+              {formatIDR(summary.unpaid_this_month_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-amber-800">
+              {summary.unpaid_this_month_count} bulan ini
+            </div>
+          </div>
+        </div>
+      )}
+
+      {error && (
           <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
             {error}
           </div>
@@ -339,7 +472,9 @@ export const RecurringBills: React.FC = () => {
                   />
                 </span>
                 <span className="truncate">
-                  {category === "__UNLISTED__"
+                  {!category
+                    ? "Pilih kategori"
+                    : category === "__UNLISTED__"
                     ? "Others"
                     : subcategory
                     ? `${category} · ${subcategory}`
@@ -369,7 +504,7 @@ export const RecurringBills: React.FC = () => {
                     className="h-3 w-3"
                   />
                 </span>
-                <span className="truncate">{wallet}</span>
+                <span className="truncate">{wallet || "Pilih dompet"}</span>
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
             </button>
@@ -492,6 +627,44 @@ export const RecurringBills: React.FC = () => {
         </div>
       </div>
 
+      {summary && (
+        <div className="grid grid-cols-3 gap-2.5">
+          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
+              Total Tagihan
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-slate-900">
+              {formatIDR(summary.total_bills_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-slate-500">
+              {summary.total_bills_count} tagihan aktif
+            </div>
+          </div>
+          <div className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+              Sudah Dibayar
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-emerald-800">
+              {formatIDR(summary.paid_this_month_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-emerald-700">
+              {summary.paid_this_month_count} bulan ini
+            </div>
+          </div>
+          <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 shadow-sm">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
+              Belum Dibayar
+            </div>
+            <div className="mt-1 text-sm font-extrabold text-amber-900">
+              {formatIDR(summary.unpaid_this_month_amount)}
+            </div>
+            <div className="mt-0.5 text-[10px] text-amber-800">
+              {summary.unpaid_this_month_count} bulan ini
+            </div>
+          </div>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-lg border border-red-300 bg-red-50 px-4 py-3 text-sm font-medium text-red-800">
           {error}
@@ -519,6 +692,11 @@ export const RecurringBills: React.FC = () => {
                   {bill.future_preview_enabled !== false && (
                     <span className="rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[10px] font-semibold text-sky-800">
                       Kalender
+                    </span>
+                  )}
+                  {summary?.paid_bill_ids?.includes(bill.id) && (
+                    <span className="rounded-full border border-emerald-300 bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                      Lunas Bulan Ini
                     </span>
                   )}
                   {bill.is_active === false && (
