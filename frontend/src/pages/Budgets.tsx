@@ -1,19 +1,33 @@
-import React, { useEffect, useState } from "react";
-import { ArrowLeft, ChevronRight, Copy, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import React, { useEffect, useMemo, useState } from "react";
+import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import { ArrowLeft, ChevronRight, Copy, Loader2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage, CategoryTarget } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { DailyTransactionList } from "../components/DailyTransactionList";
 import {
   apiFetch,
   BudgetItem,
   BudgetStatusResponse,
   CategoryDetail,
+  CategoryStyle,
   createCategory,
   currentMonthKey,
   fetchCategoryDetails,
+  fetchWallets,
   formatIDR,
+  TransactionRow,
 } from "../lib/api";
 import { useTheme } from "../lib/theme";
 import { notifyFeedback } from "../lib/feedback";
@@ -45,13 +59,54 @@ const FALLBACK_CATEGORIES = [
   "Others",
 ];
 
-export const Budgets: React.FC = () => {
+interface BudgetsProps {
+  accountId?: number | null;
+  refreshToken?: number;
+  onOpenTransaction?: (tx: TransactionRow) => void;
+}
+
+function getMonthBounds(mk: string): { start: string; end: string; daysInMonth: number; label: string; stateLabel: string } {
+  const [y, m] = mk.split("-").map(Number);
+  const lastDay = new Date(y, m, 0).getDate();
+  const start = `${mk}-01`;
+  const end = `${mk}-${String(lastDay).padStart(2, "0")}`;
+  const monthName = new Date(y, m - 1, 1).toLocaleDateString("id-ID", { month: "short" });
+  const label = `1–${lastDay} ${monthName} ${y}`;
+  const nowMk = currentMonthKey();
+  const stateLabel = mk < nowMk ? "Selesai" : mk > nowMk ? "Mendatang" : "Berjalan";
+  return { start, end, daysInMonth: lastDay, label, stateLabel };
+}
+
+function budgetMatchesTx(item: BudgetItem, tx: TransactionRow): boolean {
+  if (tx.type !== "Expense") return false;
+  const targets =
+    item.targets && item.targets.length > 0
+      ? item.targets
+      : [{ category: item.category, subcategory: item.subcategory || "" }];
+  return targets.some(
+    (t) =>
+      t.category === tx.category &&
+      (!t.subcategory || t.subcategory === (tx.subcategory || ""))
+  );
+}
+
+export const Budgets: React.FC<BudgetsProps> = ({
+  accountId = null,
+  refreshToken = 0,
+  onOpenTransaction,
+}) => {
   const { isDark } = useTheme();
   const [monthKey, setMonthKey] = useState<string>(currentMonthKey());
   const [data, setData] = useState<BudgetStatusResponse | null>(null);
   const [catDetails, setCatDetails] = useState<CategoryDetail[]>([]);
+  const [walletStyles, setWalletStyles] = useState<Record<string, CategoryStyle>>({});
   const [catPickerOpen, setCatPickerOpen] = useState(false);
   const [showAddPage, setShowAddPage] = useState(false);
+  const [detailBudgetId, setDetailBudgetId] = useState<number | null>(null);
+  const [detailViewAll, setDetailViewAll] = useState(false);
+  const [detailFilterKey, setDetailFilterKey] = useState<string | null>(null);
+  const [monthExpenses, setMonthExpenses] = useState<TransactionRow[]>([]);
+  const [detailLoading, setDetailLoading] = useState(false);
   const [isFixSpending, setIsFixSpending] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [editingBudgetMode, setEditingBudgetMode] = useState(false);
@@ -92,14 +147,18 @@ export const Budgets: React.FC = () => {
   const loadBudgets = async (mk = monthKey) => {
     setError(null);
     try {
-      const [res, cRes] = await Promise.all([
+      const [res, cRes, ws] = await Promise.all([
         apiFetch<BudgetStatusResponse>(`/api/budgets?month=${encodeURIComponent(mk)}`),
         fetchCategoryDetails("Semua").catch(() => ({ details: [] as CategoryDetail[] })),
+        fetchWallets(false, true, accountId).catch(() => []),
       ]);
       setData(res);
       if (cRes.details && cRes.details.length > 0) {
         setCatDetails(cRes.details);
       }
+      setWalletStyles(
+        Object.fromEntries(ws.map((w) => [w.name, { color: w.color, icon: w.icon }]))
+      );
       if (res.categories && res.categories.length > 0) {
         if (category !== "__UNLISTED__" && !res.categories.includes(category)) {
           setBudgetField("category", res.categories[0]);
@@ -113,18 +172,150 @@ export const Budgets: React.FC = () => {
   useEffect(() => {
     loadBudgets(monthKey);
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [monthKey, refreshToken]);
+
+  const loadDetailTransactions = async (mk = monthKey) => {
+    const bounds = getMonthBounds(mk);
+    setDetailLoading(true);
+    try {
+      const params = new URLSearchParams({
+        start_dt: `${bounds.start} 00:00:00`,
+        end_dt: `${bounds.end} 23:59:59`,
+        tx_type: "Expense",
+      });
+      const res = await apiFetch<{ items: TransactionRow[] }>(
+        `/api/transactions?${params.toString()}`
+      );
+      setMonthExpenses(res.items || []);
+    } catch {
+      setMonthExpenses([]);
+    } finally {
+      setDetailLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (detailBudgetId !== null) {
+      loadDetailTransactions(monthKey);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detailBudgetId, monthKey, refreshToken]);
+
+  useEffect(() => {
+    setDetailBudgetId(null);
+    setDetailViewAll(false);
+    setDetailFilterKey(null);
   }, [monthKey]);
 
   useEffect(() => {
-    if (!showAddPage) return;
+    if (!showAddPage && detailBudgetId === null) return;
     const onBack = (e: Event) => {
       if (catPickerOpen) return;
-      e.preventDefault();
-      setShowAddPage(false);
+      if (showAddPage) {
+        e.preventDefault();
+        setShowAddPage(false);
+        return;
+      }
+      if (detailViewAll) {
+        e.preventDefault();
+        setDetailViewAll(false);
+        setDetailFilterKey(null);
+        return;
+      }
+      if (detailBudgetId !== null) {
+        e.preventDefault();
+        setDetailBudgetId(null);
+      }
     };
     window.addEventListener("mc-back", onBack);
     return () => window.removeEventListener("mc-back", onBack);
-  }, [showAddPage, catPickerOpen]);
+  }, [showAddPage, catPickerOpen, detailBudgetId, detailViewAll]);
+
+  const detailBudget = useMemo(
+    () => (detailBudgetId !== null ? data?.items.find((b) => b.id === detailBudgetId) || null : null),
+    [data, detailBudgetId]
+  );
+
+  const detailMatchedTxs = useMemo(
+    () => (detailBudget ? monthExpenses.filter((tx) => budgetMatchesTx(detailBudget, tx)) : []),
+    [detailBudget, monthExpenses]
+  );
+
+  const detailFilteredTxs = useMemo(() => {
+    if (!detailFilterKey) return detailMatchedTxs;
+    return detailMatchedTxs.filter(
+      (tx) => `${tx.category}::${tx.subcategory || ""}` === detailFilterKey
+    );
+  }, [detailMatchedTxs, detailFilterKey]);
+
+  const detailBreakdown = useMemo(() => {
+    const map = new Map<
+      string,
+      { key: string; category: string; subcategory: string; count: number; total: number }
+    >();
+    for (const tx of detailMatchedTxs) {
+      const sub = tx.subcategory || "";
+      const key = `${tx.category}::${sub}`;
+      const existing = map.get(key);
+      if (existing) {
+        existing.count += 1;
+        existing.total += Math.abs(tx.amount);
+      } else {
+        map.set(key, {
+          key,
+          category: tx.category,
+          subcategory: sub,
+          count: 1,
+          total: Math.abs(tx.amount),
+        });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => b.total - a.total);
+  }, [detailMatchedTxs]);
+
+  const detailChartData = useMemo(() => {
+    const bounds = getMonthBounds(monthKey);
+    const dailyTotals = new Map<number, number>();
+    for (const tx of detailMatchedTxs) {
+      const day = parseInt(String(tx.timestamp).slice(8, 10), 10);
+      if (day >= 1 && day <= bounds.daysInMonth) {
+        dailyTotals.set(day, (dailyTotals.get(day) || 0) + Math.abs(tx.amount));
+      }
+    }
+    let running = 0;
+    const shortMon = new Date(
+      Number(monthKey.slice(0, 4)),
+      Number(monthKey.slice(5, 7)) - 1,
+      1
+    ).toLocaleDateString("id-ID", { month: "short" });
+    const points: { day: number; label: string; cumulative: number }[] = [];
+    for (let d = 1; d <= bounds.daysInMonth; d++) {
+      running += dailyTotals.get(d) || 0;
+      points.push({
+        day: d,
+        label: `${shortMon} ${d}`,
+        cumulative: Math.round(running),
+      });
+    }
+    return points;
+  }, [detailMatchedTxs, monthKey]);
+
+  const openEditBudgetItem = (item: BudgetItem) => {
+    setEditingBudgetMode(true);
+    setEditingBudgetId(item.id);
+    setBudgetField("category", item.category);
+    setBudgetField("subcategory", item.subcategory || "");
+    setSelectedTargets(
+      item.targets && item.targets.length > 0
+        ? item.targets
+        : [{ category: item.category, subcategory: item.subcategory || "" }]
+    );
+    setBudgetField("limitAmount", String(item.limit_amount));
+    setBudgetField("rollover", Boolean(item.rollover_enabled));
+    setIsFixSpending(Boolean(item.is_fix_spending));
+    setBudgetName(item.name || "");
+    setShowAddPage(true);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -499,6 +690,341 @@ export const Budgets: React.FC = () => {
     );
   }
 
+  if (detailBudget && detailViewAll) {
+    const bounds = getMonthBounds(monthKey);
+    const activeFilterLabel = detailFilterKey
+      ? detailBreakdown.find((b) => b.key === detailFilterKey)
+      : null;
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <button
+          type="button"
+          onClick={() => {
+            setDetailViewAll(false);
+            setDetailFilterKey(null);
+          }}
+          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+        >
+          <ArrowLeft className="h-4 w-4" />
+          Kembali ke Detail {detailBudget.name || detailBudget.subcategory || detailBudget.category}
+        </button>
+
+        <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
+          <h2 className="text-base font-bold text-slate-900">
+            {detailBudget.name || detailBudget.subcategory || detailBudget.category}
+            {activeFilterLabel
+              ? ` · ${activeFilterLabel.subcategory || activeFilterLabel.category}`
+              : ""}
+          </h2>
+          <p className="text-xs text-slate-500">
+            {bounds.label} · {detailFilteredTxs.length} transaksi
+          </p>
+        </div>
+
+        <DailyTransactionList
+          transactions={detailFilteredTxs}
+          categoryStyles={data?.category_styles}
+          walletStyles={walletStyles}
+          incomeColor="#059669"
+          expenseColor="#DC2626"
+          emptyMessage="Belum ada transaksi untuk anggaran ini."
+          onOpenTransaction={onOpenTransaction}
+          onTransactionsChanged={async () => {
+            await loadBudgets(monthKey);
+            await loadDetailTransactions(monthKey);
+          }}
+          accountId={accountId}
+        />
+      </div>
+    );
+  }
+
+  if (detailBudget) {
+    const bounds = getMonthBounds(monthKey);
+    const catStyle = data?.category_styles?.[detailBudget.category];
+    const accentColor = catStyle?.color || "#0F766E";
+    const isOver = detailBudget.remaining_amount < 0;
+    const avgPerDay =
+      bounds.daysInMonth > 0 ? detailBudget.spent_amount / bounds.daysInMonth : 0;
+    const targetListLabel =
+      detailBudget.targets && detailBudget.targets.length > 0
+        ? detailBudget.targets
+            .map((t) => (t.subcategory ? `${t.category} · ${t.subcategory}` : t.category))
+            .join(", ")
+        : detailBudget.subcategory
+        ? `${detailBudget.category} · ${detailBudget.subcategory}`
+        : detailBudget.category;
+    const tooltipStyle: React.CSSProperties = {
+      backgroundColor: isDark ? "#0F172A" : "#FFFFFF",
+      border: isDark ? "1px solid #334155" : "1px solid #E2E8F0",
+      borderRadius: "10px",
+      color: isDark ? "#F8FAFC" : "#0F172A",
+      fontSize: "12px",
+      padding: "8px 12px",
+    };
+
+    return (
+      <div className="mx-auto max-w-2xl space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <button
+            type="button"
+            onClick={() => setDetailBudgetId(null)}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+            Kembali
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => openEditBudgetItem(detailBudget)}
+              className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => setPendingDeleteBudget(detailBudget)}
+              className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-3 py-1.5 text-xs font-semibold text-red-700 hover:bg-red-100"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Hapus
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Card */}
+        <div className="space-y-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div>
+            <div className="flex items-center gap-2">
+              <span
+                className="h-3 w-3 shrink-0 rounded-full"
+                style={{ backgroundColor: accentColor }}
+              />
+              <h2 className="text-xl font-extrabold text-slate-900">
+                {detailBudget.name || detailBudget.subcategory || detailBudget.category}
+              </h2>
+              {detailBudget.is_fix_spending && (
+                <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-bold text-slate-700">
+                  FIX
+                </span>
+              )}
+            </div>
+            <p className="mt-1 text-xs text-slate-500">
+              {bounds.label} · {bounds.stateLabel}
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Terpakai</div>
+              <div className="mt-0.5 text-xl font-extrabold tabular-nums text-slate-900">
+                {formatIDR(detailBudget.spent_amount)}
+              </div>
+            </div>
+            <div className="text-right">
+              <div className="text-xs font-medium text-slate-500">
+                {isOver ? "Melebihi" : "Sisa"}
+              </div>
+              <div
+                className={`mt-0.5 text-xl font-extrabold tabular-nums ${
+                  isOver ? "text-red-500" : "text-emerald-600"
+                }`}
+              >
+                {formatIDR(Math.abs(detailBudget.remaining_amount))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200">
+              <div
+                className={`h-full rounded-full transition-all ${BAR_CLASS[detailBudget.status]}`}
+                style={{ width: `${Math.min(100, detailBudget.utilization_pct)}%` }}
+              />
+            </div>
+            <div className="mt-1.5 flex items-center justify-between text-xs font-medium text-slate-500">
+              <span>
+                Budget {formatIDR(detailBudget.effective_limit)}
+                {detailBudget.rollover_amount > 0 &&
+                  ` (termasuk rollover ${formatIDR(detailBudget.rollover_amount)})`}
+              </span>
+              <span className="font-bold text-slate-700">
+                {detailBudget.utilization_pct.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+
+          <div className="border-t border-slate-100 pt-3 text-xs">
+            <div className="font-semibold text-slate-500">Kategori</div>
+            <div className="mt-0.5 font-semibold text-slate-800">{targetListLabel}</div>
+            <div className="mt-0.5 text-[11px] text-slate-500">Monthly</div>
+          </div>
+        </div>
+
+        {/* Spending Over Time (Cumulative AreaChart) */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Spending over time</h3>
+            {detailLoading && <Loader2 className="h-4 w-4 animate-spin text-teal-600" />}
+          </div>
+          <div className="h-52 w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart
+                data={detailChartData}
+                margin={{ top: 10, right: 8, left: -12, bottom: 0 }}
+              >
+                <defs>
+                  <linearGradient id="budgetSpendGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor={accentColor} stopOpacity={0.45} />
+                    <stop offset="95%" stopColor={accentColor} stopOpacity={0.05} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" opacity={0.2} />
+                <XAxis
+                  dataKey="label"
+                  tick={{ fontSize: 10 }}
+                  interval={Math.max(1, Math.floor(detailChartData.length / 4))}
+                />
+                <YAxis
+                  tick={{ fontSize: 10 }}
+                  tickFormatter={(v: number) =>
+                    v >= 1_000_000
+                      ? `${(v / 1_000_000).toFixed(1)}jt`
+                      : v >= 1_000
+                      ? `${Math.round(v / 1_000)}rb`
+                      : String(v)
+                  }
+                />
+                <Tooltip
+                  formatter={(v: number) => [formatIDR(v), "Kumulatif"]}
+                  contentStyle={tooltipStyle}
+                  labelStyle={{
+                    color: isDark ? "#CBD5E1" : "#334155",
+                    fontWeight: 700,
+                    marginBottom: "2px",
+                  }}
+                />
+                <ReferenceLine
+                  y={detailBudget.effective_limit}
+                  stroke="#F87171"
+                  strokeDasharray="4 4"
+                  label={{
+                    value: formatIDR(detailBudget.effective_limit),
+                    position: "insideTopRight",
+                    fill: "#F87171",
+                    fontSize: 10,
+                    fontWeight: 700,
+                  }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="cumulative"
+                  stroke={accentColor}
+                  strokeWidth={2.5}
+                  fill="url(#budgetSpendGrad)"
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="border-t border-slate-100 pt-3">
+            <div className="text-xs text-slate-500">Rata-rata per hari</div>
+            <div className="mt-0.5 text-lg font-extrabold tabular-nums text-slate-900">
+              {formatIDR(avgPerDay)}
+            </div>
+          </div>
+        </div>
+
+        {/* Spending by category / subcategory */}
+        <div className="space-y-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+          <div className="flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Spending by category</h3>
+            <button
+              type="button"
+              onClick={() => {
+                setDetailFilterKey(null);
+                setDetailViewAll(true);
+              }}
+              className="text-xs font-semibold text-teal-600 hover:underline"
+            >
+              Lihat Semua
+            </button>
+          </div>
+
+          {detailBreakdown.length === 0 ? (
+            <div className="py-4 text-center text-xs text-slate-500">
+              Belum ada transaksi pada periode ini.
+            </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {detailBreakdown.map((b) => {
+                const st = data?.category_styles?.[b.category];
+                const col = st?.color || accentColor;
+                return (
+                  <button
+                    key={b.key}
+                    type="button"
+                    onClick={() => {
+                      setDetailFilterKey(b.key);
+                      setDetailViewAll(true);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 py-2.5 text-left transition hover:bg-slate-50"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <span
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-white"
+                        style={{ backgroundColor: col }}
+                      >
+                        <CategoryIcon icon={st?.icon || "tag"} className="h-4 w-4" />
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate text-sm font-bold text-slate-900">
+                          {b.subcategory || b.category}
+                        </div>
+                        <div className="text-xs text-slate-500">
+                          {b.subcategory ? `${b.category} · ` : ""}
+                          {b.count} transaksi
+                        </div>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <span className="text-sm font-bold tabular-nums text-slate-900">
+                        {formatIDR(b.total)}
+                      </span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" />
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <ConfirmDialog
+          open={pendingDeleteBudget !== null}
+          title="Hapus Anggaran?"
+          description={
+            pendingDeleteBudget
+              ? `Hapus anggaran "${pendingDeleteBudget.name || pendingDeleteBudget.subcategory || pendingDeleteBudget.category}" untuk ${pendingDeleteBudget.month_key}?`
+              : ""
+          }
+          confirmLabel="Ya, Hapus"
+          cancelLabel="Batal"
+          danger
+          onConfirm={async () => {
+            if (pendingDeleteBudget) {
+              await handleDelete(pendingDeleteBudget.id);
+              setDetailBudgetId(null);
+            }
+            setPendingDeleteBudget(null);
+          }}
+          onCancel={() => setPendingDeleteBudget(null)}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
@@ -554,7 +1080,22 @@ export const Budgets: React.FC = () => {
             return (
               <div
                 key={item.id}
-                className="rounded-xl border p-4 shadow-sm"
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  setDetailFilterKey(null);
+                  setDetailViewAll(false);
+                  setDetailBudgetId(item.id);
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setDetailFilterKey(null);
+                    setDetailViewAll(false);
+                    setDetailBudgetId(item.id);
+                  }
+                }}
+                className="cursor-pointer rounded-xl border p-4 shadow-sm transition hover:border-teal-500/60"
                 style={cardSurfaceStyle(accentColor, false, isDark)}
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -600,21 +1141,9 @@ export const Budgets: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => {
-                        setEditingBudgetMode(true);
-                        setEditingBudgetId(item.id);
-                        setBudgetField("category", item.category);
-                        setBudgetField("subcategory", item.subcategory || "");
-                        setSelectedTargets(
-                          item.targets && item.targets.length > 0
-                            ? item.targets
-                            : [{ category: item.category, subcategory: item.subcategory || "" }]
-                        );
-                        setBudgetField("limitAmount", String(item.limit_amount));
-                        setBudgetField("rollover", Boolean(item.rollover_enabled));
-                        setIsFixSpending(Boolean(item.is_fix_spending));
-                        setBudgetName(item.name || "");
-                        setShowAddPage(true);
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openEditBudgetItem(item);
                       }}
                       title="Edit anggaran"
                       aria-label="Edit anggaran"
@@ -624,7 +1153,10 @@ export const Budgets: React.FC = () => {
                     </button>
                     <button
                       type="button"
-                      onClick={() => setPendingDeleteBudget(item)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setPendingDeleteBudget(item);
+                      }}
                       title="Hapus anggaran"
                       aria-label="Hapus anggaran"
                       className="rounded p-1 text-slate-400 hover:bg-red-50 hover:text-red-700"

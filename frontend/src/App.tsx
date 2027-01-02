@@ -1034,7 +1034,13 @@ function AppShell() {
             refreshToken={txRefreshToken}
           />
         )}
-        {tab === "budgets" && <Budgets />}
+        {tab === "budgets" && (
+          <Budgets
+            accountId={activeAccountId}
+            refreshToken={txRefreshToken}
+            onOpenTransaction={(tx) => setTxView({ mode: "detail", tx })}
+          />
+        )}
         {tab === "goals" && (
           <Goals
             accountId={activeAccountId}
