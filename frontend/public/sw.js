@@ -1,4 +1,4 @@
-const CACHE_NAME = "money-compass-v5-shell";
+const CACHE_NAME = "money-compass-v6-shell";
 const SHELL_URLS = [
   "/",
   "/index.html",
@@ -71,7 +71,22 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Static shell assets (/assets/*, /icons/*, manifest.json): stale-while-revalidate
+  // Static shell assets (/assets/*, /icons/*, manifest.json): network-first for JS/CSS so new deploys show immediately
+  if (url.pathname.startsWith("/assets/") && (url.pathname.endsWith(".js") || url.pathname.endsWith(".css"))) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res && res.ok) {
+            const copy = res.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
   event.respondWith(
     caches.match(req).then((cached) => {
       const networkFetch = fetch(req)

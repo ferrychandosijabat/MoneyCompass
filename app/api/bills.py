@@ -9,6 +9,7 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel
 
 from app.core.bills_service import (
+    auto_post_due_recurring_bills,
     create_recurring_bill,
     delete_recurring_bill,
     generate_future_bill_occurrences,
@@ -69,6 +70,11 @@ def get_bills(
     ref_date: str | None = Query(default=None),
     month: str | None = Query(default=None),
 ) -> dict[str, Any]:
+    if not ref_date:
+        try:
+            auto_post_due_recurring_bills()
+        except Exception:
+            pass
     ref_dt = date.fromisoformat(ref_date) if ref_date else date.today()
     if upcoming_only:
         items = get_upcoming_bills(reference_date=ref_dt)
@@ -81,6 +87,12 @@ def get_bills(
         "summary_income": get_bills_monthly_summary(month_key=month, reference_date=ref_dt, bill_type="INCOME"),
         "categories": fetch_known_categories(include_transfer=False),
     }
+
+
+@router.post("/auto-post")
+def trigger_auto_post_bills() -> dict[str, Any]:
+    posted = auto_post_due_recurring_bills()
+    return {"posted_count": len(posted), "items": posted}
 
 
 @router.get("/future-preview")

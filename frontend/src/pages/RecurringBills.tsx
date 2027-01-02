@@ -49,6 +49,7 @@ interface BillsMonthlySummary {
   unpaid_this_month_amount: number;
   unpaid_this_month_count: number;
   paid_bill_ids: number[];
+  paid_at_by_bill_id?: Record<string, string>;
 }
 
 function getTodayIsoLocal(): string {
@@ -628,12 +629,18 @@ export const RecurringBills: React.FC = () => {
 
   const activeSummary = activeTab === "INCOME" ? summaryIncome : summary;
   const paidIds = new Set(activeSummary?.paid_bill_ids || []);
+  const paidAtMap = activeSummary?.paid_at_by_bill_id || {};
   const visibleBills = bills
     .filter((b) => (b.bill_type === "INCOME" ? "INCOME" : "EXPENSE") === activeTab)
     .sort((a, b) => {
       const aPaid = paidIds.has(a.id) ? 1 : 0;
       const bPaid = paidIds.has(b.id) ? 1 : 0;
       if (aPaid !== bPaid) return aPaid - bPaid;
+      if (aPaid === 1 && bPaid === 1) {
+        const aTs = paidAtMap[String(a.id)] || "";
+        const bTs = paidAtMap[String(b.id)] || "";
+        if (aTs !== bTs) return aTs.localeCompare(bTs);
+      }
       return a.next_due_date.localeCompare(b.next_due_date) || a.id - b.id;
     });
 

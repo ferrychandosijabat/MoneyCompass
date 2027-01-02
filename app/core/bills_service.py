@@ -269,7 +269,7 @@ def get_bills_monthly_summary(
 
     with get_connection(resolved) as conn:
         paid_sql = """
-            SELECT source_file, amount
+            SELECT source_file, amount, timestamp
             FROM transactions
             WHERE user_id = ?
               AND type = ?
@@ -286,13 +286,19 @@ def get_bills_monthly_summary(
         paid_rows = conn.execute(paid_sql, paid_params).fetchall()
 
     paid_bill_ids: set[int] = set()
+    paid_at_by_bill_id: dict[str, str] = {}
     paid_amount = 0.0
     for r in paid_rows:
         paid_amount += abs(float(r["amount"] or 0.0))
         sf = str(r["source_file"] or "")
+        ts = str(r["timestamp"] or "")
         if ":" in sf:
             try:
-                paid_bill_ids.add(int(sf.split(":", 1)[1]))
+                bid = int(sf.split(":", 1)[1])
+                paid_bill_ids.add(bid)
+                key = str(bid)
+                if key not in paid_at_by_bill_id or ts > paid_at_by_bill_id[key]:
+                    paid_at_by_bill_id[key] = ts
             except ValueError:
                 pass
 
@@ -309,7 +315,60 @@ def get_bills_monthly_summary(
         "unpaid_this_month_amount": round(unpaid_amount, 2),
         "unpaid_this_month_count": len(unpaid_bills),
         "paid_bill_ids": sorted(paid_bill_ids),
+        "paid_at_by_bill_id": paid_at_by_bill_id,
     }
+
+
+def auto_post_due_recurring_bills(
+    reference_dt: datetime | None = None,
+    db_path: Path | str | None = None,
+) -> list[dict[str, Any]]:
+    """Auto-post active recurring bills/income whose next_due_date has reached 08:00 AM if not yet recorded."""
+    resolved = db_path or DEFAULT_DB_PATH
+    init_db(resolved)
+    now = reference_dt or datetime.now()
+    today = now.date()
+    posted: list[dict[str, Any]] = []
+
+    active = list_recurring_bills(active_only=True, reference_date=today, db_path=resolved)
+    for b in active:
+        bid = int(b["id"])
+        due_str = _to_iso_date(b["next_due_date"])
+        try:
+            due_d = date.fromisoformat(due_str)
+        except ValueError:
+            continue
+        if due_d > today:
+            continue
+        if due_d == today and now.hour < 8:
+            continue
+
+        # Check if transaction already exists for this bill on this date
+        with get_connection(resolved) as conn:
+            exists = conn.execute(
+                """
+                SELECT 1 FROM transactions
+                WHERE user_id = ?
+                  AND source_file = ?
+                  AND SUBSTR(timestamp, 1, 10) = ?
+                LIMIT 1
+                """,
+                (get_current_user_id(), f"recurring_bill:{bid}", due_str),
+            ).fetchone()
+        if exists is not None:
+            continue
+
+        try:
+            res = pay_recurring_bill(
+                bill_id=bid,
+                paid_at=f"{due_str} 08:00:00",
+                idempotency_key=f"auto-rb-{bid}-{due_str}",
+                db_path=resolved,
+            )
+            posted.append(res)
+        except Exception:
+            continue
+    return posted
 
 
 def generate_future_bill_occurrences(
