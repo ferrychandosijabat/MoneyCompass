@@ -26,6 +26,7 @@ import {
   WalletBalance,
 } from "../lib/api";
 import { beginGlobalLoading, notifyFeedback } from "../lib/feedback";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { confirmIfDirty, useFormDraft } from "../lib/useFormDraft";
 
 const DEBT_BADGE: Record<string, string> = {
@@ -162,6 +163,7 @@ export const Debts: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  useFullscreenPage(view === "add" || view === "edit" || view === "repay" || walletPickerOpen);
 
   const selectedDebt = useMemo(
     () => items.find((d) => d.id === selectedDebtId) || null,

@@ -59,6 +59,7 @@ import {
 } from "../lib/api";
 import { useReviewMode } from "../lib/reviewMode";
 import { useTheme } from "../lib/theme";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { confirmIfDirty } from "../lib/useFormDraft";
 
 const CAT_CREATE_DRAFT_KEY = "mc_draft_category_create";
@@ -111,6 +112,7 @@ export const CategoriesDashboard: React.FC<{
 
   // Create / Customize Category Editor state
   const [editorMode, setEditorMode] = useState<"closed" | "create" | "edit">("closed");
+  useFullscreenPage(editorMode !== "closed" || catPickerOpen);
   const [editingCat, setEditingCat] = useState<CategoryDetail | null>(null);
   const [cName, setCName] = useState("");
   const [cType, setCType] = useState<"EXPENSE" | "INCOME">("EXPENSE");

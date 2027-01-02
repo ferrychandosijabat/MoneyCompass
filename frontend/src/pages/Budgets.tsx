@@ -34,6 +34,7 @@ import {
   TransactionRow,
 } from "../lib/api";
 import { useTheme } from "../lib/theme";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { notifyFeedback } from "../lib/feedback";
 import { useFormDraft } from "../lib/useFormDraft";
 
@@ -112,6 +113,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
   const [monthExpenses, setMonthExpenses] = useState<TransactionRow[]>([]);
   const [detailLoading, setDetailLoading] = useState(false);
   const [listLoading, setListLoading] = useState(true);
+  useFullscreenPage(showAddPage || catPickerOpen);
   const [isFixSpending, setIsFixSpending] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [editingBudgetMode, setEditingBudgetMode] = useState(false);

@@ -28,6 +28,7 @@ import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -91,6 +92,7 @@ export const InsightsHub: React.FC<InsightsHubProps> = ({ accountId = null }) =>
   const [err, setErr] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  useFullscreenPage(viewMode !== "hub" || pickerMode !== null);
 
   const loadAll = async () => {
     setErr(null);

@@ -19,6 +19,7 @@ import {
   WalletBalance,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
+import { useFullscreenPage } from "../lib/fullscreen";
 
 interface GoalsProps {
   accountId: number | null;
@@ -82,6 +83,7 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
   const [pendingDeleteGoalId, setPendingDeleteGoalId] = useState<number | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  useFullscreenPage(showForm || walletPickerGoalId !== null);
 
   const load = async () => {
     if (goals.length === 0) setInitialLoading(true);

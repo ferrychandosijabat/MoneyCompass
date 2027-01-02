@@ -19,6 +19,7 @@ import {
   WalletBalance,
 } from "../lib/api";
 import { notifyFeedback } from "../lib/feedback";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { formatNowIsoLocal } from "../lib/formatters";
 import { useFormDraft } from "../lib/useFormDraft";
 
@@ -109,6 +110,7 @@ export const RecurringBills: React.FC = () => {
   const [msg, setMsg] = useState<string | null>(null);
   const [initialLoading, setInitialLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
+  useFullscreenPage(showAddPage || pickerView !== null);
 
   const loadBills = async () => {
     setError(null);

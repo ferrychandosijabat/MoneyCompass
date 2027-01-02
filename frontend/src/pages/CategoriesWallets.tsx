@@ -58,6 +58,7 @@ import {
 } from "../lib/api";
 import { useReviewMode } from "../lib/reviewMode";
 import { useTheme } from "../lib/theme";
+import { useFullscreenPage } from "../lib/fullscreen";
 import { confirmIfDirty } from "../lib/useFormDraft";
 
 const WALLET_CREATE_DRAFT_KEY = "mc_draft_wallet_create";
@@ -101,6 +102,7 @@ export const CategoriesWallets: React.FC<{
 
   // Add / Customize Wallet Page state
   const [editorMode, setEditorMode] = useState<"closed" | "create" | "edit">("closed");
+  useFullscreenPage(editorMode !== "closed" || walletPickerOpen);
   const [editingWallet, setEditingWallet] = useState<WalletBalance | null>(null);
   const [wName, setWName] = useState("");
   const [wInitBal, setWInitBal] = useState("");
