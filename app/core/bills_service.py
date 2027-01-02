@@ -254,6 +254,7 @@ def get_bills_monthly_summary(
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     ref_d = reference_date or date.today()
     mk = (month_key or ref_d.strftime("%Y-%m")).strip()[:7]
     btype = (bill_type or "EXPENSE").strip().upper()
@@ -267,17 +268,22 @@ def get_bills_monthly_summary(
     total_amount = sum(float(b["amount"]) for b in active_bills)
 
     with get_connection(resolved) as conn:
-        paid_rows = conn.execute(
-            """
+        paid_sql = """
             SELECT source_file, amount
             FROM transactions
             WHERE user_id = ?
               AND type = ?
               AND source_file LIKE 'recurring_bill:%'
               AND SUBSTR(timestamp, 1, 7) = ?
-            """,
-            (uid, tx_type, mk),
-        ).fetchall()
+        """
+        paid_params: list[Any] = [uid, tx_type, mk]
+        if acc_id is not None:
+            paid_sql += (
+                " AND (source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?)"
+                " OR target_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?))"
+            )
+            paid_params.extend([uid, acc_id, uid, acc_id])
+        paid_rows = conn.execute(paid_sql, paid_params).fetchall()
 
     paid_bill_ids: set[int] = set()
     paid_amount = 0.0

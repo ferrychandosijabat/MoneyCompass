@@ -680,6 +680,9 @@ def pull_from_turso(db_path: Path | str | None = None) -> dict[str, Any]:
                         conn.executemany(sql, tuples)
                     id_idx = use_cols.index("id")
                     baseline[table] = {int(t[id_idx]): t for t in tuples}
+                from app.database import repair_orphan_account_ids
+
+                repaired_orphans = repair_orphan_account_ids(conn)
                 conn.commit()
                 conn.execute("PRAGMA foreign_keys = ON;")
             except Exception:
@@ -699,6 +702,12 @@ def pull_from_turso(db_path: Path | str | None = None) -> dict[str, Any]:
             _SYNC_STATUS["pulled_rows"] = total_rows
             _SYNC_STATUS["sync_rev"] = remote_rev
             _SYNC_STATUS["last_error"] = None
+
+        if repaired_orphans > 0:
+            try:
+                push_to_turso(resolved)
+            except Exception:
+                pass
 
         return {"enabled": True, "action": "pulled", "rows": total_rows}
     except Exception as exc:

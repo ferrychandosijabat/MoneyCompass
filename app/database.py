@@ -1116,6 +1116,8 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 "INSERT OR IGNORE INTO accounts (id, name, sort_order, is_default) VALUES (1, 'Utama', 0, 1)"
             )
 
+        repair_orphan_account_ids(conn)
+
         skip_seed_row = conn.execute(
             "SELECT value FROM app_settings WHERE key = 'skip_default_seed'"
         ).fetchone()
@@ -1140,6 +1142,34 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 )
 
     return resolved
+
+
+def repair_orphan_account_ids(conn: sqlite3.Connection) -> int:
+    """Remap rows whose account_id no longer exists in accounts for their user to that user's default account."""
+    total_fixed = 0
+    user_rows = conn.execute("SELECT DISTINCT user_id FROM accounts").fetchall()
+    for ur in user_rows:
+        uid = int(ur["user_id"] if hasattr(ur, "keys") else ur[0])
+        def_row = conn.execute(
+            "SELECT id FROM accounts WHERE user_id = ? ORDER BY is_default DESC, sort_order ASC, id ASC LIMIT 1",
+            (uid,),
+        ).fetchone()
+        if not def_row:
+            continue
+        def_acc_id = int(def_row["id"] if hasattr(def_row, "keys") else def_row[0])
+        for tbl in ("category_budgets", "recurring_bills", "debts", "quarantined_items", "goals", "wallets"):
+            cur = conn.execute(
+                f"""
+                UPDATE OR IGNORE {tbl}
+                SET account_id = ?
+                WHERE user_id = ?
+                  AND COALESCE(account_id, 1) NOT IN (SELECT id FROM accounts WHERE user_id = ?)
+                """,
+                (def_acc_id, uid, uid),
+            )
+            if cur.rowcount and cur.rowcount > 0:
+                total_fixed += cur.rowcount
+    return total_fixed
 
 
 def parse_wallet_field(tx_type: str, wallet_raw: str) -> tuple[str, str, str | None]:
