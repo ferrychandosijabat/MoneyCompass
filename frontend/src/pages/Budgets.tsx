@@ -751,7 +751,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
     const accentColor = catStyle?.color || "#0F766E";
     const isOver = detailBudget.remaining_amount < 0;
     const elapsedDays = Math.max(1, detailChartData.length);
-    const avgPerDay = detailBudget.spent_amount / elapsedDays;
+    const avgPerDay = Math.floor(detailBudget.spent_amount / elapsedDays);
     const nowMk = currentMonthKey();
     const remainingDaysInclusive =
       monthKey < nowMk
@@ -761,7 +761,7 @@ export const Budgets: React.FC<BudgetsProps> = ({
         : bounds.daysInMonth;
     const availablePerDay =
       remainingDaysInclusive > 0
-        ? Math.max(0, detailBudget.remaining_amount) / remainingDaysInclusive
+        ? Math.floor(Math.max(0, detailBudget.remaining_amount) / remainingDaysInclusive)
         : 0;
     const targetListLabel =
       detailBudget.targets && detailBudget.targets.length > 0
@@ -1175,9 +1175,14 @@ export const Budgets: React.FC<BudgetsProps> = ({
                     >
                       <CategoryIcon icon={catStyle?.icon || "tag"} className="h-4 w-4" />
                     </div>
-                    <h3 className="flex min-w-0 items-center gap-1.5 text-base font-bold text-slate-900">
-                      <span className="truncate">{item.name || item.subcategory || item.category}</span>
-                    </h3>
+                    <div className="min-w-0">
+                      <h3 className="flex min-w-0 items-center gap-1.5 text-base font-bold text-slate-900">
+                        <span className="truncate">{item.name || item.subcategory || item.category}</span>
+                      </h3>
+                      <div className="text-xs font-medium text-slate-500">
+                        Budget: {formatIDR(item.effective_limit)}
+                      </div>
+                    </div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     {item.status === "OVER BUDGET" && (
