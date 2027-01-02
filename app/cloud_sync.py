@@ -171,11 +171,19 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     """
     CREATE TABLE IF NOT EXISTS category_budgets (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL DEFAULT 1,
         category TEXT NOT NULL,
+        subcategory TEXT DEFAULT '',
+        targets_json TEXT DEFAULT '',
         month_key TEXT NOT NULL,
         limit_amount REAL NOT NULL,
         rollover_enabled BOOLEAN DEFAULT 0,
-        UNIQUE(category, month_key)
+        name TEXT DEFAULT '',
+        color TEXT DEFAULT '#0F766E',
+        period TEXT DEFAULT 'MONTHLY',
+        day_of_month INTEGER DEFAULT 1,
+        is_fix_spending BOOLEAN DEFAULT 0,
+        UNIQUE(user_id, category, subcategory, month_key)
     )
     """,
     """
@@ -504,14 +512,27 @@ def _ensure_remote_turso_schema() -> None:
     alter_tables = sorted({t for t, _, _ in CLOUD_ALTER_MIGRATIONS})
     probe_stmts: list[tuple[str, Sequence[Any]]] = [(sql, ()) for sql in CLOUD_SCHEMA_STATEMENTS]
     probe_stmts.extend((f"PRAGMA table_info({t})", ()) for t in alter_tables)
+    probe_stmts.append(
+        ("SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'", ())
+    )
     results = execute_turso_pipeline(probe_stmts)
-    info_results = results[len(CLOUD_SCHEMA_STATEMENTS) :]
+    info_results = results[len(CLOUD_SCHEMA_STATEMENTS) : len(CLOUD_SCHEMA_STATEMENTS) + len(alter_tables)]
+    budget_ddl_res = results[-1]
+    budget_ddl = (
+        str(budget_ddl_res["rows"][0].get("sql") or "")
+        if budget_ddl_res.get("rows")
+        else ""
+    )
     existing_cols_by_table: dict[str, set[str]] = {}
     for tbl, res in zip(alter_tables, info_results):
         existing_cols_by_table[tbl] = {str(r.get("name", "")) for r in res.get("rows", [])}
 
     alter_stmts: list[tuple[str, Sequence[Any]]] = []
     needs_unique_rebuild = "user_id" not in existing_cols_by_table.get("wallets", set())
+    needs_budget_sub_rebuild = (
+        bool(budget_ddl)
+        and "UNIQUE(user_id, category, subcategory, month_key)" not in budget_ddl
+    )
     for tbl, col, col_def in CLOUD_ALTER_MIGRATIONS:
         if col not in existing_cols_by_table.get(tbl, set()):
             alter_stmts.append((f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}", ()))
@@ -533,16 +554,25 @@ def _ensure_remote_turso_schema() -> None:
             "INSERT INTO subcategories_v5 (id, user_id, category_id, category_name, name, sort_order) SELECT id, COALESCE(user_id, 1), category_id, category_name, name, COALESCE(sort_order, 0) FROM subcategories",
             "DROP TABLE subcategories",
             "ALTER TABLE subcategories_v5 RENAME TO subcategories",
-            "CREATE TABLE IF NOT EXISTS category_budgets_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, UNIQUE(user_id, category, month_key))",
-            "INSERT INTO category_budgets_v5 (id, user_id, category, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending) SELECT id, COALESCE(user_id, 1), category, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0) FROM category_budgets",
-            "DROP TABLE category_budgets",
-            "ALTER TABLE category_budgets_v5 RENAME TO category_budgets",
             "CREATE TABLE IF NOT EXISTS transactions_v5 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, timestamp DATETIME NOT NULL, type TEXT NOT NULL, category TEXT NOT NULL, subcategory TEXT DEFAULT '', amount REAL NOT NULL, currency TEXT DEFAULT 'IDR', memo TEXT DEFAULT '', wallet_raw TEXT NOT NULL, source_wallet TEXT NOT NULL, target_wallet TEXT, source_file TEXT, fingerprint TEXT, idempotency_key TEXT, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, fingerprint))",
             "INSERT INTO transactions_v5 (id, user_id, timestamp, type, category, subcategory, amount, currency, memo, wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key, created_at) SELECT id, COALESCE(user_id, 1), timestamp, type, category, COALESCE(subcategory, ''), amount, COALESCE(currency, 'IDR'), COALESCE(memo, ''), wallet_raw, source_wallet, target_wallet, source_file, fingerprint, idempotency_key, created_at FROM transactions",
             "DROP TABLE transactions",
             "ALTER TABLE transactions_v5 RENAME TO transactions",
         )
         for sql in rebuild_sqls:
+            alter_stmts.append((sql, ()))
+    if needs_unique_rebuild or needs_budget_sub_rebuild:
+        b_cols = existing_cols_by_table.get("category_budgets", set())
+        uid_expr = "COALESCE(user_id, 1)" if "user_id" in b_cols else "1"
+        sub_expr = "COALESCE(subcategory, '')" if "subcategory" in b_cols else "''"
+        tgt_expr = "COALESCE(targets_json, '')" if "targets_json" in b_cols else "''"
+        budget_rebuild_sqls = (
+            "CREATE TABLE IF NOT EXISTS category_budgets_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, category TEXT NOT NULL, subcategory TEXT DEFAULT '', targets_json TEXT DEFAULT '', month_key TEXT NOT NULL, limit_amount REAL NOT NULL, rollover_enabled BOOLEAN DEFAULT 0, name TEXT DEFAULT '', color TEXT DEFAULT '#0F766E', period TEXT DEFAULT 'MONTHLY', day_of_month INTEGER DEFAULT 1, is_fix_spending BOOLEAN DEFAULT 0, UNIQUE(user_id, category, subcategory, month_key))",
+            f"INSERT OR IGNORE INTO category_budgets_v6 (id, user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled, name, color, period, day_of_month, is_fix_spending) SELECT id, {uid_expr}, category, {sub_expr}, {tgt_expr}, month_key, limit_amount, COALESCE(rollover_enabled, 0), COALESCE(name, ''), COALESCE(color, '#0F766E'), COALESCE(period, 'MONTHLY'), COALESCE(day_of_month, 1), COALESCE(is_fix_spending, 0) FROM category_budgets",
+            "DROP TABLE category_budgets",
+            "ALTER TABLE category_budgets_v6 RENAME TO category_budgets",
+        )
+        for sql in budget_rebuild_sqls:
             alter_stmts.append((sql, ()))
     if alter_stmts:
         execute_turso_pipeline(alter_stmts)
