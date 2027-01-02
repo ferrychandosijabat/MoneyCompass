@@ -9,13 +9,14 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { ArrowLeft, ArrowUpDown, ChevronRight, Copy, Loader2, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, ArrowUpDown, ChevronRight, Copy, Loader2, Pencil, PieChart, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage, CategoryTarget } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { EmptyState } from "../components/EmptyState";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { ReorderListSheet } from "../components/ReorderListSheet";
 import {
@@ -1246,9 +1247,27 @@ export const Budgets: React.FC<BudgetsProps> = ({
           })}
 
           {data.items.length === 0 && (
-            <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2">
-              Belum ada anggaran yang ditetapkan untuk bulan {monthKey}. Tambahkan kategori di atas.
-            </div>
+            <EmptyState
+              className="md:col-span-2"
+              icon={<PieChart className="h-7 w-7" />}
+              title="Belum Ada Anggaran"
+              description={`Atur batas anggaran untuk bulan ${monthKey} agar pengeluaran akun ini lebih terkontrol.`}
+              actionLabel="Tambah Anggaran"
+              onAction={() => {
+                setEditingBudgetMode(false);
+                setEditingBudgetId(null);
+                setSelectedTargets([]);
+                setIsFixSpending(false);
+                setBudgetName("");
+                clearBudgetDraft({
+                  category: "",
+                  subcategory: "",
+                  limitAmount: "",
+                  rollover: false,
+                });
+                setShowAddPage(true);
+              }}
+            />
           )}
         </div>
       )}

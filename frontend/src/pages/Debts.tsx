@@ -13,6 +13,7 @@ import { BottomSheet } from "../components/BottomSheet";
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { EmptyState } from "../components/EmptyState";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -1313,9 +1314,14 @@ export const Debts: React.FC = () => {
       ) : (
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         {items.length === 0 ? (
-          <div className="p-8 text-center text-sm text-slate-500">
-            Belum ada catatan hutang atau piutang.
-          </div>
+          <EmptyState
+            className="rounded-none border-0 shadow-none"
+            icon={<HandCoins className="h-7 w-7" />}
+            title="Belum Ada Hutang atau Piutang"
+            description="Catat pinjaman, cicilan, atau cash advance untuk akun ini agar sisa pembayaran selalu terpantau."
+            actionLabel="Tambah Debt"
+            onAction={openAddPage}
+          />
         ) : (
           <div className="divide-y divide-slate-100">
             {items.map((d) => {

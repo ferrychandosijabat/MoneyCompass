@@ -800,6 +800,82 @@ def init_db(db_path: Path | str | None = None) -> Path:
         debt_cols_acc = {r[1] for r in conn.execute("PRAGMA table_info(debts)").fetchall()}
         if "account_id" not in debt_cols_acc:
             conn.execute("ALTER TABLE debts ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+
+        cat_cols_acc = {r[1] for r in conn.execute("PRAGMA table_info(categories)").fetchall()}
+        if "account_id" not in cat_cols_acc:
+            conn.execute("ALTER TABLE categories ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+        sub_cols_acc = {r[1] for r in conn.execute("PRAGMA table_info(subcategories)").fetchall()}
+        if "account_id" not in sub_cols_acc:
+            conn.execute("ALTER TABLE subcategories ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+        rule_cols_acc = {r[1] for r in conn.execute("PRAGMA table_info(category_rules)").fetchall()}
+        if "account_id" not in rule_cols_acc:
+            conn.execute("ALTER TABLE category_rules ADD COLUMN account_id INTEGER NOT NULL DEFAULT 1")
+
+        cat_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='categories'"
+        ).fetchone()
+        if cat_sql_row and cat_sql_row[0] and "UNIQUE(user_id, account_id, name)" not in str(cat_sql_row[0]):
+            c_uid_expr = "COALESCE(user_id, 1)" if "user_id" in cat_cols_acc else "1"
+            c_acc_expr = "COALESCE(account_id, 1)" if "account_id" in cat_cols_acc else "1"
+            c_type_expr = "COALESCE(type, 'EXPENSE')" if "type" in cat_cols_acc else "'EXPENSE'"
+            c_ord_expr = "COALESCE(sort_order, 0)" if "sort_order" in cat_cols_acc else "0"
+            conn.execute(
+                """
+                CREATE TABLE categories_acc (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
+                    name TEXT NOT NULL,
+                    color TEXT DEFAULT '#0F766E',
+                    icon TEXT DEFAULT 'tag',
+                    type TEXT DEFAULT 'EXPENSE',
+                    sort_order INTEGER DEFAULT 0,
+                    created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+                    UNIQUE(user_id, account_id, name)
+                )
+                """
+            )
+            conn.execute(
+                f"""
+                INSERT OR IGNORE INTO categories_acc (id, user_id, account_id, name, color, icon, type, sort_order, created_at)
+                SELECT id, {c_uid_expr}, {c_acc_expr}, name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'),
+                       {c_type_expr}, {c_ord_expr}, created_at
+                FROM categories
+                """
+            )
+            conn.execute("DROP TABLE categories")
+            conn.execute("ALTER TABLE categories_acc RENAME TO categories")
+
+        sub_sql_row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='table' AND name='subcategories'"
+        ).fetchone()
+        if sub_sql_row and sub_sql_row[0] and "UNIQUE(user_id, account_id, category_name, name)" not in str(sub_sql_row[0]):
+            s_uid_expr = "COALESCE(user_id, 1)" if "user_id" in sub_cols_acc else "1"
+            s_acc_expr = "COALESCE(account_id, 1)" if "account_id" in sub_cols_acc else "1"
+            conn.execute(
+                """
+                CREATE TABLE subcategories_acc (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
+                    category_id INTEGER,
+                    category_name TEXT NOT NULL,
+                    name TEXT NOT NULL,
+                    sort_order INTEGER DEFAULT 0,
+                    UNIQUE(user_id, account_id, category_name, name)
+                )
+                """
+            )
+            conn.execute(
+                f"""
+                INSERT OR IGNORE INTO subcategories_acc (id, user_id, account_id, category_id, category_name, name, sort_order)
+                SELECT id, {s_uid_expr}, {s_acc_expr}, category_id, category_name, name, COALESCE(sort_order, 0)
+                FROM subcategories
+                """
+            )
+            conn.execute("DROP TABLE subcategories")
+            conn.execute("ALTER TABLE subcategories_acc RENAME TO subcategories")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_subcategories_cat ON subcategories(category_name)")
         bill_sql_row = conn.execute(
             "SELECT sql FROM sqlite_master WHERE type='table' AND name='recurring_bills'"
         ).fetchone()
@@ -959,16 +1035,17 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 CREATE TABLE IF NOT EXISTS categories_v5 (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
                     name TEXT NOT NULL,
                     color TEXT DEFAULT '#0F766E',
                     icon TEXT DEFAULT 'tag',
                     type TEXT DEFAULT 'EXPENSE',
                     sort_order INTEGER DEFAULT 0,
                     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-                    UNIQUE(user_id, name)
+                    UNIQUE(user_id, account_id, name)
                 );
-                INSERT INTO categories_v5 (id, user_id, name, color, icon, type, sort_order, created_at)
-                SELECT id, COALESCE(user_id, 1), name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'),
+                INSERT INTO categories_v5 (id, user_id, account_id, name, color, icon, type, sort_order, created_at)
+                SELECT id, COALESCE(user_id, 1), COALESCE(account_id, 1), name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'),
                        COALESCE(type, 'EXPENSE'), COALESCE(sort_order, 0), created_at
                 FROM categories;
                 DROP TABLE categories;
@@ -977,14 +1054,15 @@ def init_db(db_path: Path | str | None = None) -> Path:
                 CREATE TABLE IF NOT EXISTS subcategories_v5 (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id INTEGER NOT NULL DEFAULT 1,
+                    account_id INTEGER NOT NULL DEFAULT 1,
                     category_id INTEGER,
                     category_name TEXT NOT NULL,
                     name TEXT NOT NULL,
                     sort_order INTEGER DEFAULT 0,
-                    UNIQUE(user_id, category_name, name)
+                    UNIQUE(user_id, account_id, category_name, name)
                 );
-                INSERT INTO subcategories_v5 (id, user_id, category_id, category_name, name, sort_order)
-                SELECT id, COALESCE(user_id, 1), category_id, category_name, name, COALESCE(sort_order, 0)
+                INSERT INTO subcategories_v5 (id, user_id, account_id, category_id, category_name, name, sort_order)
+                SELECT id, COALESCE(user_id, 1), COALESCE(account_id, 1), category_id, category_name, name, COALESCE(sort_order, 0)
                 FROM subcategories;
                 DROP TABLE subcategories;
                 ALTER TABLE subcategories_v5 RENAME TO subcategories;
@@ -1157,7 +1235,17 @@ def repair_orphan_account_ids(conn: sqlite3.Connection) -> int:
         if not def_row:
             continue
         def_acc_id = int(def_row["id"] if hasattr(def_row, "keys") else def_row[0])
-        for tbl in ("category_budgets", "recurring_bills", "debts", "quarantined_items", "goals", "wallets"):
+        for tbl in (
+            "category_budgets",
+            "recurring_bills",
+            "debts",
+            "quarantined_items",
+            "goals",
+            "wallets",
+            "categories",
+            "subcategories",
+            "category_rules",
+        ):
             cur = conn.execute(
                 f"""
                 UPDATE OR IGNORE {tbl}
@@ -2047,16 +2135,15 @@ def fetch_category_rules(db_path: Path | str | None = None) -> list[dict[str, An
     """Fetch category rules ordered by priority descending."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
+    sql = "SELECT id, keyword, match_type, target_category, target_type, priority FROM category_rules WHERE user_id = ?"
+    params: list[Any] = [uid]
+    if acc_id is not None:
+        sql += " AND COALESCE(account_id, 1) = ?"
+        params.append(acc_id)
+    sql += " ORDER BY priority DESC, id ASC"
     with get_connection(db_path) as conn:
-        rows = conn.execute(
-            """
-            SELECT id, keyword, match_type, target_category, target_type, priority
-            FROM category_rules
-            WHERE user_id = ?
-            ORDER BY priority DESC, id ASC
-            """,
-            (uid,),
-        ).fetchall()
+        rows = conn.execute(sql, params).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2071,6 +2158,7 @@ def add_category_rule(
     """Add a new local categorization rule."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     clean_kw = keyword.strip()
     clean_cat = target_category.strip()
     if not clean_kw or not clean_cat:
@@ -2079,10 +2167,10 @@ def add_category_rule(
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO category_rules (user_id, keyword, match_type, target_category, target_type, priority)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO category_rules (user_id, account_id, keyword, match_type, target_category, target_type, priority)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (uid, clean_kw, match_type, clean_cat, clean_tt, int(priority)),
+            (uid, acc_id, clean_kw, match_type, clean_cat, clean_tt, int(priority)),
         )
         return int(cur.lastrowid)
 
@@ -2157,17 +2245,44 @@ def fetch_known_categories(
     """Return sorted distinct categories across transactions, rules, budgets, and bills (with 'Others' last)."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     found: set[str] = {"Others"}
-    queries = (
-        "SELECT DISTINCT category AS cat FROM transactions WHERE user_id = ? AND TRIM(category) != ''",
-        "SELECT DISTINCT target_category AS cat FROM category_rules WHERE user_id = ? AND TRIM(target_category) != ''",
-        "SELECT DISTINCT category AS cat FROM category_budgets WHERE user_id = ? AND TRIM(category) != ''",
-        "SELECT DISTINCT category AS cat FROM recurring_bills WHERE user_id = ? AND TRIM(category) != ''",
-        "SELECT DISTINCT name AS cat FROM categories WHERE user_id = ? AND TRIM(name) != ''",
-    )
     with get_connection(db_path) as conn:
-        for sql in queries:
-            for row in conn.execute(sql, (uid,)).fetchall():
+        if acc_id is not None:
+            queries_args = (
+                (
+                    "SELECT DISTINCT category AS cat FROM transactions WHERE user_id = ? AND TRIM(category) != '' "
+                    "AND (source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?) "
+                    "OR target_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?))",
+                    (uid, uid, acc_id, uid, acc_id),
+                ),
+                (
+                    "SELECT DISTINCT target_category AS cat FROM category_rules WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND TRIM(target_category) != ''",
+                    (uid, acc_id),
+                ),
+                (
+                    "SELECT DISTINCT category AS cat FROM category_budgets WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND TRIM(category) != ''",
+                    (uid, acc_id),
+                ),
+                (
+                    "SELECT DISTINCT category AS cat FROM recurring_bills WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND TRIM(category) != ''",
+                    (uid, acc_id),
+                ),
+                (
+                    "SELECT DISTINCT name AS cat FROM categories WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND TRIM(name) != ''",
+                    (uid, acc_id),
+                ),
+            )
+        else:
+            queries_args = (
+                ("SELECT DISTINCT category AS cat FROM transactions WHERE user_id = ? AND TRIM(category) != ''", (uid,)),
+                ("SELECT DISTINCT target_category AS cat FROM category_rules WHERE user_id = ? AND TRIM(target_category) != ''", (uid,)),
+                ("SELECT DISTINCT category AS cat FROM category_budgets WHERE user_id = ? AND TRIM(category) != ''", (uid,)),
+                ("SELECT DISTINCT category AS cat FROM recurring_bills WHERE user_id = ? AND TRIM(category) != ''", (uid,)),
+                ("SELECT DISTINCT name AS cat FROM categories WHERE user_id = ? AND TRIM(name) != ''", (uid,)),
+            )
+        for sql, args in queries_args:
+            for row in conn.execute(sql, args).fetchall():
                 val = str(row["cat"]).strip()
                 if val:
                     found.add(val)
@@ -2258,21 +2373,22 @@ def upsert_category(
         res_type = ct
 
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     with get_connection(db_path) as conn:
         existing = conn.execute(
             """
             SELECT id, color, icon, COALESCE(type, 'EXPENSE') AS type,
                    COALESCE(sort_order, 0) AS sort_order
-            FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)
+            FROM categories WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND LOWER(name) = LOWER(?)
             """,
-            (uid, canonical),
+            (uid, acc_id, canonical),
         ).fetchone()
         if existing is None:
             final_type = res_type or def_t
             final_order = int(sort_order) if sort_order is not None else 0
             conn.execute(
-                "INSERT INTO categories (user_id, name, color, icon, type, sort_order) VALUES (?, ?, ?, ?, ?, ?)",
-                (uid, canonical, res_color, res_icon, final_type, final_order),
+                "INSERT INTO categories (user_id, account_id, name, color, icon, type, sort_order) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (uid, acc_id, canonical, res_color, res_icon, final_type, final_order),
             )
             final_color, final_icon = res_color, res_icon
         else:
@@ -2336,27 +2452,26 @@ def fetch_subcategories(
     """Fetch subcategories optionally filtered by parent category_name."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
+    clauses = ["user_id = ?"]
+    params: list[Any] = [uid]
+    if acc_id is not None:
+        clauses.append("COALESCE(account_id, 1) = ?")
+        params.append(acc_id)
+    if category_name and category_name.strip():
+        clauses.append("LOWER(category_name) = LOWER(?)")
+        params.append(category_name.strip())
+    where_sql = " AND ".join(clauses)
     with get_connection(db_path) as conn:
-        if category_name and category_name.strip():
-            rows = conn.execute(
-                """
-                SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
-                FROM subcategories
-                WHERE user_id = ? AND LOWER(category_name) = LOWER(?)
-                ORDER BY COALESCE(sort_order, 0) ASC, id ASC
-                """,
-                (uid, category_name.strip()),
-            ).fetchall()
-        else:
-            rows = conn.execute(
-                """
-                SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
-                FROM subcategories
-                WHERE user_id = ?
-                ORDER BY LOWER(category_name) ASC, COALESCE(sort_order, 0) ASC, id ASC
-                """,
-                (uid,),
-            ).fetchall()
+        rows = conn.execute(
+            f"""
+            SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
+            FROM subcategories
+            WHERE {where_sql}
+            ORDER BY LOWER(category_name) ASC, COALESCE(sort_order, 0) ASC, id ASC
+            """,
+            params,
+        ).fetchall()
     return [dict(r) for r in rows]
 
 
@@ -2369,6 +2484,7 @@ def create_subcategory(
     """Create a subcategory under a parent category."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id() or 1
     clean_cat = (category_name or "").strip()
     clean_sub = (name or "").strip()
     if not clean_cat or not clean_sub:
@@ -2376,26 +2492,26 @@ def create_subcategory(
     _validate_max_len(clean_sub, MAX_NAME_LENGTH, "Nama subkategori")
     with get_connection(db_path) as conn:
         cat_row = conn.execute(
-            "SELECT id, name FROM categories WHERE user_id = ? AND LOWER(name) = LOWER(?)",
-            (uid, clean_cat),
+            "SELECT id, name FROM categories WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND LOWER(name) = LOWER(?)",
+            (uid, acc_id, clean_cat),
         ).fetchone()
         cat_id = int(cat_row["id"]) if cat_row is not None else None
         canonical_cat = str(cat_row["name"]) if cat_row is not None else clean_cat
         conn.execute(
             """
-            INSERT INTO subcategories (user_id, category_id, category_name, name, sort_order)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(user_id, category_name, name) DO UPDATE SET sort_order = excluded.sort_order
+            INSERT INTO subcategories (user_id, account_id, category_id, category_name, name, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, account_id, category_name, name) DO UPDATE SET sort_order = excluded.sort_order
             """,
-            (uid, cat_id, canonical_cat, clean_sub, int(sort_order)),
+            (uid, acc_id, cat_id, canonical_cat, clean_sub, int(sort_order)),
         )
         row = conn.execute(
             """
             SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
             FROM subcategories
-            WHERE user_id = ? AND category_name = ? AND name = ?
+            WHERE user_id = ? AND COALESCE(account_id, 1) = ? AND category_name = ? AND name = ?
             """,
-            (uid, canonical_cat, clean_sub),
+            (uid, acc_id, canonical_cat, clean_sub),
         ).fetchone()
     return dict(row)
 
@@ -2474,11 +2590,18 @@ def fetch_categories_with_stats(
     """Return all known categories enriched with color, icon, transaction totals, and rule counts."""
     init_db(db_path)
     uid = get_current_user_id()
+    acc_id = get_current_account_id()
     known = fetch_known_categories(include_transfer=False, db_path=db_path)
     styles = fetch_category_styles(db_path=db_path)
 
     tx_clauses = ["user_id = ?", "type IN ('Expense', 'Income')"]
     tx_params: list[Any] = [uid]
+    if acc_id is not None:
+        tx_clauses.append(
+            "(source_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?) "
+            "OR target_wallet IN (SELECT name FROM wallets WHERE user_id = ? AND COALESCE(account_id, 1) = ?))"
+        )
+        tx_params.extend([uid, acc_id, uid, acc_id])
     if start_dt:
         tx_clauses.append("timestamp >= ?")
         params_add = start_dt
@@ -2494,28 +2617,24 @@ def fetch_categories_with_stats(
     subs_by_cat: dict[str, list[dict[str, Any]]] = {}
 
     with get_connection(db_path) as conn:
-        for r in conn.execute(
-            """
-            SELECT name, COALESCE(type, '') AS type, COALESCE(sort_order, 0) AS sort_order
-            FROM categories
-            WHERE user_id = ?
-            """,
-            (uid,),
-        ).fetchall():
+        cat_sql = "SELECT name, COALESCE(type, '') AS type, COALESCE(sort_order, 0) AS sort_order FROM categories WHERE user_id = ?"
+        cat_args: list[Any] = [uid]
+        if acc_id is not None:
+            cat_sql += " AND COALESCE(account_id, 1) = ?"
+            cat_args.append(acc_id)
+        for r in conn.execute(cat_sql, cat_args).fetchall():
             meta_by_cat[str(r["name"]).strip().lower()] = {
                 "type": str(r["type"]).strip().upper(),
                 "sort_order": int(r["sort_order"] or 0),
             }
 
-        for r in conn.execute(
-            """
-            SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order
-            FROM subcategories
-            WHERE user_id = ?
-            ORDER BY COALESCE(sort_order, 0) ASC, id ASC
-            """,
-            (uid,),
-        ).fetchall():
+        sub_sql = "SELECT id, category_id, category_name, name, COALESCE(sort_order, 0) AS sort_order FROM subcategories WHERE user_id = ?"
+        sub_args: list[Any] = [uid]
+        if acc_id is not None:
+            sub_sql += " AND COALESCE(account_id, 1) = ?"
+            sub_args.append(acc_id)
+        sub_sql += " ORDER BY COALESCE(sort_order, 0) ASC, id ASC"
+        for r in conn.execute(sub_sql, sub_args).fetchall():
             ck = str(r["category_name"]).strip().lower()
             subs_by_cat.setdefault(ck, []).append(dict(r))
 
@@ -2537,17 +2656,18 @@ def fetch_categories_with_stats(
         for r in tx_rows:
             stats_by_cat[str(r["cat_key"])] = dict(r)
 
-        rule_rows = conn.execute(
-            """
-            SELECT LOWER(TRIM(target_category)) AS cat_key, COUNT(*) AS cnt
-            FROM category_rules
-            WHERE user_id = ?
-            GROUP BY LOWER(TRIM(target_category))
-            """,
-            (uid,),
-        ).fetchall()
+        rule_sql = "SELECT LOWER(TRIM(target_category)) AS cat_key, COUNT(*) AS cnt FROM category_rules WHERE user_id = ?"
+        rule_args: list[Any] = [uid]
+        if acc_id is not None:
+            rule_sql += " AND COALESCE(account_id, 1) = ?"
+            rule_args.append(acc_id)
+        rule_sql += " GROUP BY LOWER(TRIM(target_category))"
+        rule_rows = conn.execute(rule_sql, rule_args).fetchall()
         for r in rule_rows:
             rule_counts[str(r["cat_key"])] = int(r["cnt"])
+
+    if acc_id is not None and not meta_by_cat and not stats_by_cat and not rule_counts and not subs_by_cat:
+        return []
 
     grand_total_expense = sum(float(v["total_expense"]) for v in stats_by_cat.values())
     items: list[dict[str, Any]] = []

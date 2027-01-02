@@ -184,14 +184,15 @@ def restore_json_snapshot(
                 continue
             conn.execute(
                 """
-                INSERT INTO categories (user_id, name, color, icon)
-                VALUES (?, ?, ?, ?)
-                ON CONFLICT(user_id, name) DO UPDATE SET
+                INSERT INTO categories (user_id, account_id, name, color, icon)
+                VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, account_id, name) DO UPDATE SET
                     color = excluded.color,
                     icon = excluded.icon
                 """,
                 (
                     uid,
+                    int(c.get("account_id") or 1),
                     str(c["name"]).strip(),
                     str(c.get("color") or "#0F766E"),
                     str(c.get("icon") or "tag"),
@@ -445,13 +446,14 @@ def restore_json_snapshot(
                     continue
                 conn.execute(
                     """
-                    INSERT INTO subcategories (user_id, category_id, category_name, name, sort_order)
-                    VALUES (?, ?, ?, ?, ?)
-                    ON CONFLICT(user_id, category_name, name) DO UPDATE SET
+                    INSERT INTO subcategories (user_id, account_id, category_id, category_name, name, sort_order)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, account_id, category_name, name) DO UPDATE SET
                         sort_order = excluded.sort_order
                     """,
                     (
                         uid,
+                        int(sub.get("account_id") or 1),
                         sub.get("category_id"),
                         str(sub["category_name"]).strip(),
                         str(sub["name"]).strip(),

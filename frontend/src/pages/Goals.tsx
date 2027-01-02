@@ -3,6 +3,7 @@ import { ArrowLeft, CheckCircle2, Pencil, Plus, Target, Trash2 } from "lucide-re
 import { ColorPickerPanel } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { EmptyState } from "../components/EmptyState";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
 import { WalletIcon } from "../components/WalletVisuals";
@@ -411,9 +412,17 @@ export const Goals: React.FC<GoalsProps> = ({ accountId, onTransactionRecorded }
       {initialLoading && goals.length === 0 ? (
         <PageLoadingSkeleton label="Memuat goal..." count={2} columnsClass="md:grid-cols-2" />
       ) : goals.length === 0 ? (
-        <div className="rounded-xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-500">
-          Belum ada goal pada tab {filter === "ONGOING" ? "ONGOING" : "ACHIEVE"}.
-        </div>
+        <EmptyState
+          icon={<Target className="h-7 w-7" />}
+          title={filter === "ONGOING" ? "Belum Ada Goal Aktif" : "Belum Ada Goal Tercapai"}
+          description={
+            filter === "ONGOING"
+              ? "Buat target tabungan pertama untuk akun ini dan pantau progresnya."
+              : "Goal yang sudah mencapai 100% akan tampil di sini."
+          }
+          actionLabel={filter === "ONGOING" ? "Goal Baru" : undefined}
+          onAction={filter === "ONGOING" ? openCreateGoal : undefined}
+        />
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {goals.map((g) => (

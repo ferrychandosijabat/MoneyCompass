@@ -96,30 +96,33 @@ CLOUD_SCHEMA_STATEMENTS: tuple[str, ...] = (
     CREATE TABLE IF NOT EXISTS categories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL DEFAULT 1,
+        account_id INTEGER NOT NULL DEFAULT 1,
         name TEXT NOT NULL,
         color TEXT DEFAULT '#0F766E',
         icon TEXT DEFAULT 'tag',
         type TEXT DEFAULT 'EXPENSE',
         sort_order INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE(user_id, name)
+        UNIQUE(user_id, account_id, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS subcategories (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL DEFAULT 1,
+        account_id INTEGER NOT NULL DEFAULT 1,
         category_id INTEGER,
         category_name TEXT NOT NULL,
         name TEXT NOT NULL,
         sort_order INTEGER DEFAULT 0,
-        UNIQUE(user_id, category_name, name)
+        UNIQUE(user_id, account_id, category_name, name)
     )
     """,
     """
     CREATE TABLE IF NOT EXISTS category_rules (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         user_id INTEGER NOT NULL DEFAULT 1,
+        account_id INTEGER NOT NULL DEFAULT 1,
         keyword TEXT NOT NULL,
         match_type TEXT DEFAULT 'contains',
         target_category TEXT NOT NULL,
@@ -284,6 +287,9 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("wallets", "sort_order", "INTEGER DEFAULT 0"),
     ("categories", "type", "TEXT DEFAULT 'EXPENSE'"),
     ("categories", "sort_order", "INTEGER DEFAULT 0"),
+    ("categories", "account_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("subcategories", "account_id", "INTEGER NOT NULL DEFAULT 1"),
+    ("category_rules", "account_id", "INTEGER NOT NULL DEFAULT 1"),
     ("transactions", "subcategory", "TEXT DEFAULT ''"),
     ("category_budgets", "name", "TEXT DEFAULT ''"),
     ("category_budgets", "color", "TEXT DEFAULT '#0F766E'"),
@@ -525,12 +531,28 @@ def _ensure_remote_turso_schema() -> None:
     probe_stmts.append(
         ("SELECT sql FROM sqlite_master WHERE type='table' AND name='category_budgets'", ())
     )
+    probe_stmts.append(
+        ("SELECT sql FROM sqlite_master WHERE type='table' AND name='categories'", ())
+    )
+    probe_stmts.append(
+        ("SELECT sql FROM sqlite_master WHERE type='table' AND name='subcategories'", ())
+    )
     results = execute_turso_pipeline(probe_stmts)
     info_results = results[len(CLOUD_SCHEMA_STATEMENTS) : len(CLOUD_SCHEMA_STATEMENTS) + len(alter_tables)]
-    budget_ddl_res = results[-1]
+    budget_ddl_res, cat_ddl_res, sub_ddl_res = results[-3], results[-2], results[-1]
     budget_ddl = (
         str(budget_ddl_res["rows"][0].get("sql") or "")
         if budget_ddl_res.get("rows")
+        else ""
+    )
+    cat_ddl = (
+        str(cat_ddl_res["rows"][0].get("sql") or "")
+        if cat_ddl_res.get("rows")
+        else ""
+    )
+    sub_ddl = (
+        str(sub_ddl_res["rows"][0].get("sql") or "")
+        if sub_ddl_res.get("rows")
         else ""
     )
     existing_cols_by_table: dict[str, set[str]] = {}
@@ -543,8 +565,20 @@ def _ensure_remote_turso_schema() -> None:
         bool(budget_ddl)
         and "UNIQUE(user_id, account_id, category, subcategory, month_key)" not in budget_ddl
     )
+    needs_cat_acc_rebuild = (
+        bool(cat_ddl)
+        and "UNIQUE(user_id, account_id, name)" not in cat_ddl
+    )
+    needs_sub_acc_rebuild = (
+        bool(sub_ddl)
+        and "UNIQUE(user_id, account_id, category_name, name)" not in sub_ddl
+    )
     for tbl, col, col_def in CLOUD_ALTER_MIGRATIONS:
         if tbl == "category_budgets" and (needs_unique_rebuild or needs_budget_sub_rebuild):
+            continue
+        if tbl == "categories" and (needs_unique_rebuild or needs_cat_acc_rebuild):
+            continue
+        if tbl == "subcategories" and (needs_unique_rebuild or needs_sub_acc_rebuild):
             continue
         if col not in existing_cols_by_table.get(tbl, set()):
             alter_stmts.append((f"ALTER TABLE {tbl} ADD COLUMN {col} {col_def}", ()))
@@ -587,6 +621,30 @@ def _ensure_remote_turso_schema() -> None:
             "ALTER TABLE category_budgets_v6 RENAME TO category_budgets",
         )
         for sql in budget_rebuild_sqls:
+            alter_stmts.append((sql, ()))
+    if needs_unique_rebuild or needs_cat_acc_rebuild:
+        c_cols = existing_cols_by_table.get("categories", set())
+        c_uid = "COALESCE(user_id, 1)" if "user_id" in c_cols else "1"
+        c_acc = "COALESCE(account_id, 1)" if "account_id" in c_cols else "1"
+        c_type = "COALESCE(type, 'EXPENSE')" if "type" in c_cols else "'EXPENSE'"
+        c_ord = "COALESCE(sort_order, 0)" if "sort_order" in c_cols else "0"
+        for sql in (
+            "CREATE TABLE IF NOT EXISTS categories_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, account_id INTEGER NOT NULL DEFAULT 1, name TEXT NOT NULL, color TEXT DEFAULT '#0F766E', icon TEXT DEFAULT 'tag', type TEXT DEFAULT 'EXPENSE', sort_order INTEGER DEFAULT 0, created_at DATETIME DEFAULT CURRENT_TIMESTAMP, UNIQUE(user_id, account_id, name))",
+            f"INSERT OR IGNORE INTO categories_v6 (id, user_id, account_id, name, color, icon, type, sort_order, created_at) SELECT id, {c_uid}, {c_acc}, name, COALESCE(color, '#0F766E'), COALESCE(icon, 'tag'), {c_type}, {c_ord}, created_at FROM categories",
+            "DROP TABLE categories",
+            "ALTER TABLE categories_v6 RENAME TO categories",
+        ):
+            alter_stmts.append((sql, ()))
+    if needs_unique_rebuild or needs_sub_acc_rebuild:
+        s_cols = existing_cols_by_table.get("subcategories", set())
+        s_uid = "COALESCE(user_id, 1)" if "user_id" in s_cols else "1"
+        s_acc = "COALESCE(account_id, 1)" if "account_id" in s_cols else "1"
+        for sql in (
+            "CREATE TABLE IF NOT EXISTS subcategories_v6 (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL DEFAULT 1, account_id INTEGER NOT NULL DEFAULT 1, category_id INTEGER, category_name TEXT NOT NULL, name TEXT NOT NULL, sort_order INTEGER DEFAULT 0, UNIQUE(user_id, account_id, category_name, name))",
+            f"INSERT OR IGNORE INTO subcategories_v6 (id, user_id, account_id, category_id, category_name, name, sort_order) SELECT id, {s_uid}, {s_acc}, category_id, category_name, name, COALESCE(sort_order, 0) FROM subcategories",
+            "DROP TABLE subcategories",
+            "ALTER TABLE subcategories_v6 RENAME TO subcategories",
+        ):
             alter_stmts.append((sql, ()))
     if alter_stmts:
         execute_turso_pipeline(alter_stmts)

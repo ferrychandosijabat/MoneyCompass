@@ -12,11 +12,13 @@ import {
   Scale,
   Search,
   Trash2,
+  Wallet,
   X,
 } from "lucide-react";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { CurrencyInput } from "../components/CurrencyInput";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { EmptyState } from "../components/EmptyState";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import {
   PeriodCustomModal,
@@ -1430,6 +1432,14 @@ export const CategoriesWallets: React.FC<{
       )}
       {initialLoading && wallets.length === 0 ? (
         <PageLoadingSkeleton label="Memuat dompet..." count={6} />
+      ) : wallets.length === 0 ? (
+        <EmptyState
+          icon={<Wallet className="h-7 w-7" />}
+          title="Belum Ada Dompet"
+          description="Tambahkan dompet pertama untuk akun ini agar saldo dan transaksi mulai tercatat terpisah."
+          actionLabel="Tambah Dompet Baru"
+          onAction={openCreateEditor}
+        />
       ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {wallets.map((w) => {

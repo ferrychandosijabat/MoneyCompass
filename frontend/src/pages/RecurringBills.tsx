@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from "react";
-import { ArrowLeft, Bell, CheckCircle2, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
+import { ArrowLeft, Bell, BellRing, CheckCircle2, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { CategoryPickerPage } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import { CurrencyInput } from "../components/CurrencyInput";
+import { EmptyState } from "../components/EmptyState";
 import { OptionSelect } from "../components/OptionSelect";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import { WalletPickerPage } from "../components/WalletPickerPage";
@@ -799,11 +800,22 @@ export const RecurringBills: React.FC = () => {
         })}
 
         {visibleBills.length === 0 && (
-          <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center text-sm text-slate-500 md:col-span-2">
-            {activeTab === "INCOME"
-              ? "Belum ada income berulang. Tekan Tambah Income untuk mulai."
-              : "Belum ada tagihan berulang. Tekan Tambah Tagihan untuk mulai."}
-          </div>
+          <EmptyState
+            className="md:col-span-2"
+            icon={<BellRing className="h-7 w-7" />}
+            title={
+              activeTab === "INCOME"
+                ? "Belum Ada Income Berulang"
+                : "Belum Ada Tagihan Rutin"
+            }
+            description={
+              activeTab === "INCOME"
+                ? "Tambahkan jadwal pemasukan rutin seperti bunga tabungan atau gaji."
+                : "Tambahkan tagihan rutin seperti kos, listrik, atau langganan agar tidak terlewat."
+            }
+            actionLabel={activeTab === "INCOME" ? "Tambah Income" : "Tambah Tagihan"}
+            onAction={openCreateBill}
+          />
         )}
       </div>
       )}

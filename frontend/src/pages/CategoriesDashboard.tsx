@@ -25,6 +25,7 @@ import {
   CategoryIconGroup,
 } from "../components/CategoryVisuals";
 import { DailyTransactionList } from "../components/DailyTransactionList";
+import { EmptyState } from "../components/EmptyState";
 import { PageLoadingBanner, PageLoadingSkeleton } from "../components/PageLoading";
 import {
   PeriodCustomModal,
@@ -1350,6 +1351,14 @@ export const CategoriesDashboard: React.FC<{
       )}
       {initialLoading && categories.length === 0 ? (
         <PageLoadingSkeleton label="Memuat kategori..." count={6} />
+      ) : visibleCategories.length === 0 ? (
+        <EmptyState
+          icon={<Tag className="h-7 w-7" />}
+          title="Belum Ada Kategori"
+          description="Buat kategori pertama untuk akun ini agar pengeluaran dan pemasukan mudah dikelompokkan."
+          actionLabel="Tambah Kategori Baru"
+          onAction={openCreateEditor}
+        />
       ) : (
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {visibleCategories.map((c) => {
