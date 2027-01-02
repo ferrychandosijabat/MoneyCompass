@@ -590,12 +590,12 @@ export const RecurringBills: React.FC = () => {
       </div>
 
       {summary && (
-        <div className="grid grid-cols-3 gap-2.5">
-          <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+          <div className="col-span-2 rounded-xl border border-slate-200 bg-white p-3.5 shadow-sm sm:col-span-1">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
               Total Tagihan
             </div>
-            <div className="mt-1 text-sm font-extrabold text-slate-900">
+            <div className="mt-1 whitespace-nowrap text-lg font-extrabold tabular-nums text-slate-900 sm:text-base">
               {formatIDR(summary.total_bills_amount)}
             </div>
             <div className="mt-0.5 text-[10px] text-slate-500">
@@ -606,7 +606,7 @@ export const RecurringBills: React.FC = () => {
             <div className="text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
               Sudah Dibayar
             </div>
-            <div className="mt-1 text-sm font-extrabold text-emerald-800">
+            <div className="mt-1 whitespace-nowrap text-sm font-extrabold tabular-nums text-emerald-800 sm:text-base">
               {formatIDR(summary.paid_this_month_amount)}
             </div>
             <div className="mt-0.5 text-[10px] text-emerald-700">
@@ -617,7 +617,7 @@ export const RecurringBills: React.FC = () => {
             <div className="text-[10px] font-semibold uppercase tracking-wide text-amber-800">
               Belum Dibayar
             </div>
-            <div className="mt-1 text-sm font-extrabold text-amber-900">
+            <div className="mt-1 whitespace-nowrap text-sm font-extrabold tabular-nums text-amber-900 sm:text-base">
               {formatIDR(summary.unpaid_this_month_amount)}
             </div>
             <div className="mt-0.5 text-[10px] text-amber-800">
@@ -640,8 +640,8 @@ export const RecurringBills: React.FC = () => {
             key={bill.id}
             className="flex flex-col justify-between gap-3 rounded-xl border border-slate-200 bg-white p-4 shadow-sm"
           >
-            <div className="flex items-start justify-between gap-2">
-              <div>
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
                   <h3 className="text-base font-bold text-slate-900">{bill.title}</h3>
                   <span
@@ -680,8 +680,8 @@ export const RecurringBills: React.FC = () => {
                   )
                 </p>
               </div>
-              <div className="text-right">
-                <div className="text-lg font-bold text-slate-900">
+              <div className="shrink-0 text-right">
+                <div className="whitespace-nowrap text-base font-bold tabular-nums text-slate-900 sm:text-lg">
                   {formatIDR(bill.amount)}
                 </div>
                 <div className="mt-1 flex justify-end gap-1">
