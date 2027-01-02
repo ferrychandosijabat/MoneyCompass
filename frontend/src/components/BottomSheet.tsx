@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 let openSheetCount = 0;
 let prevBodyOverflow = "";
@@ -87,9 +88,9 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
     }
   };
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center overscroll-contain bg-black/50 px-3 pb-0 pt-6 sm:items-center sm:p-4"
+      className="fixed inset-0 z-[60] flex items-end justify-center overscroll-contain bg-black/60 px-3 pb-0 pt-[max(1.5rem,env(safe-area-inset-top))] sm:items-center sm:p-4"
       onClick={onClose}
     >
       <div
@@ -130,10 +131,15 @@ export const BottomSheet: React.FC<BottomSheetProps> = ({
         >
           <span className="h-1.5 w-11 rounded-full bg-slate-300 dark:bg-slate-600" />
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[env(safe-area-inset-bottom)] [-webkit-overflow-scrolling:touch]">
           {children}
         </div>
       </div>
     </div>
   );
+
+  if (typeof document !== "undefined") {
+    return createPortal(content, document.body);
+  }
+  return content;
 };
