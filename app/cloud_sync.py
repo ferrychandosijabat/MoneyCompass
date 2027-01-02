@@ -278,6 +278,7 @@ CLOUD_ALTER_MIGRATIONS: tuple[tuple[str, str, str], ...] = (
     ("category_budgets", "day_of_month", "INTEGER DEFAULT 1"),
     ("category_budgets", "is_fix_spending", "BOOLEAN DEFAULT 0"),
     ("category_budgets", "subcategory", "TEXT DEFAULT ''"),
+    ("category_budgets", "targets_json", "TEXT DEFAULT ''"),
     ("recurring_bills", "future_preview_enabled", "BOOLEAN DEFAULT 1"),
     ("recurring_bills", "subcategory", "TEXT DEFAULT ''"),
     ("recurring_bills", "bill_type", "TEXT DEFAULT 'EXPENSE'"),

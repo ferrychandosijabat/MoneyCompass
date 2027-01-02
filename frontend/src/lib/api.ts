@@ -182,6 +182,7 @@ export interface BudgetItem {
   id: number;
   category: string;
   subcategory?: string;
+  targets?: { category: string; subcategory: string }[];
   month_key: string;
   limit_amount: number;
   rollover_enabled: boolean;

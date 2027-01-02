@@ -23,9 +23,16 @@ from app.database import (
 router = APIRouter(prefix="/api/budgets", tags=["budgets"])
 
 
-class BudgetUpsertRequest(BaseModel):
+class BudgetTargetItem(BaseModel):
     category: str
     subcategory: str = ""
+
+
+class BudgetUpsertRequest(BaseModel):
+    category: str = ""
+    subcategory: str = ""
+    targets: list[BudgetTargetItem] | None = None
+    budget_id: int | None = None
     month_key: str
     limit_amount: float
     rollover_enabled: bool = False
@@ -57,10 +64,26 @@ def get_budgets(month: str | None = Query(default=None)) -> dict[str, Any]:
 @router.post("")
 def upsert_budget(payload: BudgetUpsertRequest) -> dict[str, Any]:
     try:
-        resolved_cat = resolve_known_category(payload.category, tx_type="Expense")
+        resolved_targets = None
+        if payload.targets:
+            resolved_targets = [
+                {
+                    "category": resolve_known_category(t.category, tx_type="Expense"),
+                    "subcategory": (t.subcategory or "").strip(),
+                }
+                for t in payload.targets
+                if (t.category or "").strip()
+            ]
+        resolved_cat = (
+            resolved_targets[0]["category"]
+            if resolved_targets
+            else resolve_known_category(payload.category, tx_type="Expense")
+        )
         item = upsert_category_budget(
             category=resolved_cat,
             subcategory=payload.subcategory,
+            targets=resolved_targets,
+            budget_id=payload.budget_id,
             month_key=payload.month_key,
             limit_amount=payload.limit_amount,
             rollover_enabled=payload.rollover_enabled,

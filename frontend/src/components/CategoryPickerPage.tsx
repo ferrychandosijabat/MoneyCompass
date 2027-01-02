@@ -3,6 +3,11 @@ import { ArrowLeft, Check, Plus, Search, X } from "lucide-react";
 import { CategoryIcon } from "./CategoryVisuals";
 import { CategoryDetail } from "../lib/api";
 
+export interface CategoryTarget {
+  category: string;
+  subcategory: string;
+}
+
 interface CategoryPickerPageProps {
   title?: string;
   categories: CategoryDetail[];
@@ -11,6 +16,10 @@ interface CategoryPickerPageProps {
   initialTab?: "INCOME" | "EXPENSE";
   /** When true, selecting a parent category picks it directly (ignoring subcategory). */
   allowSubcategories?: boolean;
+  /** Optional multi-select mode (used by Budgets). */
+  multiSelect?: boolean;
+  selectedTargets?: CategoryTarget[];
+  onConfirmMultiple?: (targets: CategoryTarget[]) => void;
   onSelect: (categoryName: string, subcategoryName: string) => void;
   onBack: () => void;
   onAddNew?: (activeTab: "INCOME" | "EXPENSE") => void;
@@ -24,6 +33,9 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
   selectedSubcategory = "",
   initialTab = "EXPENSE",
   allowSubcategories = true,
+  multiSelect = false,
+  selectedTargets,
+  onConfirmMultiple,
   onSelect,
   onBack,
   onAddNew,
@@ -35,6 +47,36 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
   const [subTargetCat, setSubTargetCat] = useState<string | null>(null);
   const [newSubName, setNewSubName] = useState("");
   const [subBusy, setSubBusy] = useState(false);
+  const [draftTargets, setDraftTargets] = useState<CategoryTarget[]>(
+    selectedTargets ? selectedTargets : []
+  );
+
+  const isTargetSelected = (catName: string, subName: string) => {
+    if (multiSelect) {
+      return draftTargets.some(
+        (t) => t.category === catName && t.subcategory === subName
+      );
+    }
+    return selectedCategory === catName && (!allowSubcategories || selectedSubcategory === subName);
+  };
+
+  const handleItemClick = (catName: string, subName: string) => {
+    if (!multiSelect) {
+      onSelect(catName, subName);
+      return;
+    }
+    setDraftTargets((prev) => {
+      const exists = prev.some(
+        (t) => t.category === catName && t.subcategory === subName
+      );
+      if (exists) {
+        return prev.filter(
+          (t) => !(t.category === catName && t.subcategory === subName)
+        );
+      }
+      return [...prev, { category: catName, subcategory: subName }];
+    });
+  };
 
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -154,8 +196,7 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
 
       <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
         {filteredCategories.map((c) => {
-          const catSelected =
-            selectedCategory === c.name && (!allowSubcategories || !selectedSubcategory);
+          const catSelected = isTargetSelected(c.name, "");
           const subs = allowSubcategories ? c.subcategories || [] : [];
           const catColor = c.color || "#0F766E";
           return (
@@ -163,7 +204,7 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => onSelect(c.name, "")}
+                  onClick={() => handleItemClick(c.name, "")}
                   className="flex min-w-0 flex-1 items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-slate-50"
                 >
                   <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -225,13 +266,12 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
               {subs.length > 0 && (
                 <div className="ml-7 border-l border-dashed border-slate-300 pl-4">
                   {subs.map((sub) => {
-                    const subSelected =
-                      selectedCategory === c.name && selectedSubcategory === sub.name;
+                    const subSelected = isTargetSelected(c.name, sub.name);
                     return (
                       <button
                         key={sub.id}
                         type="button"
-                        onClick={() => onSelect(c.name, sub.name)}
+                        onClick={() => handleItemClick(c.name, sub.name)}
                         className="flex w-full items-center justify-between gap-3 rounded-xl px-2.5 py-2 text-left transition hover:bg-slate-50"
                       >
                         <div className="flex min-w-0 flex-1 items-center gap-3">
@@ -267,6 +307,33 @@ export const CategoryPickerPage: React.FC<CategoryPickerPageProps> = ({
           </div>
         )}
       </div>
+
+      {multiSelect && (
+        <div className="sticky bottom-20 z-10 flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-white p-3 shadow-lg md:bottom-4">
+          <span className="text-xs font-semibold text-slate-700">
+            {draftTargets.length} dipilih
+          </span>
+          <div className="flex items-center gap-2">
+            {draftTargets.length > 0 && (
+              <button
+                type="button"
+                onClick={() => setDraftTargets([])}
+                className="rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Reset
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={draftTargets.length === 0}
+              onClick={() => onConfirmMultiple?.(draftTargets)}
+              className="rounded-lg bg-teal-700 px-4 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+            >
+              Terapkan
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

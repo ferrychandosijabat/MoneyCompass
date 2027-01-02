@@ -754,6 +754,10 @@ def init_db(db_path: Path | str | None = None) -> Path:
         if "subcategory" not in q_cols:
             conn.execute("ALTER TABLE quarantined_items ADD COLUMN subcategory TEXT DEFAULT ''")
 
+        budget_cols_after = {r[1] for r in conn.execute("PRAGMA table_info(category_budgets)").fetchall()}
+        if "targets_json" not in budget_cols_after:
+            conn.execute("ALTER TABLE category_budgets ADD COLUMN targets_json TEXT DEFAULT ''")
+
         bill_cols = {r[1] for r in conn.execute("PRAGMA table_info(recurring_bills)").fetchall()}
         if "future_preview_enabled" not in bill_cols:
             conn.execute("ALTER TABLE recurring_bills ADD COLUMN future_preview_enabled BOOLEAN DEFAULT 1")

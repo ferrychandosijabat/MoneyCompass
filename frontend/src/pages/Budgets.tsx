@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { ArrowLeft, ChevronRight, Copy, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
-import { CategoryPickerPage } from "../components/CategoryPickerPage";
+import { CategoryPickerPage, CategoryTarget } from "../components/CategoryPickerPage";
 import { CategoryIcon } from "../components/CategoryVisuals";
 import { cardSurfaceStyle } from "../components/ColorPalette";
 import { ConfirmDialog } from "../components/ConfirmDialog";
@@ -55,6 +55,8 @@ export const Budgets: React.FC = () => {
   const [isFixSpending, setIsFixSpending] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [editingBudgetMode, setEditingBudgetMode] = useState(false);
+  const [editingBudgetId, setEditingBudgetId] = useState<number | null>(null);
+  const [selectedTargets, setSelectedTargets] = useState<CategoryTarget[]>([]);
   const [pendingDeleteBudget, setPendingDeleteBudget] = useState<BudgetItem | null>(null);
   const {
     draft: budgetDraft,
@@ -137,12 +139,22 @@ export const Budgets: React.FC = () => {
       setError("Batas nominal wajib diisi (> 0).");
       return;
     }
+    const effectiveTargets: CategoryTarget[] =
+      selectedTargets.length > 0
+        ? selectedTargets
+        : [{ category: resolvedCategory, subcategory }];
+    if (effectiveTargets.length === 0) {
+      setError("Pilih minimal 1 kategori atau subkategori.");
+      return;
+    }
     try {
       await apiFetch("/api/budgets", {
         method: "POST",
         body: JSON.stringify({
-          category: resolvedCategory,
-          subcategory,
+          category: effectiveTargets[0].category,
+          subcategory: effectiveTargets.length === 1 ? effectiveTargets[0].subcategory : "",
+          targets: effectiveTargets,
+          budget_id: editingBudgetId,
           month_key: monthKey,
           limit_amount: limitVal,
           rollover_enabled: rollover,
@@ -150,19 +162,23 @@ export const Budgets: React.FC = () => {
           name: budgetName.trim(),
         }),
       });
-      notifyFeedback(
-        "success",
-        `Anggaran ${subcategory ? `${resolvedCategory} · ${subcategory}` : resolvedCategory} untuk ${monthKey} tersimpan.`
-      );
+      const label =
+        budgetName.trim() ||
+        effectiveTargets
+          .map((t) => (t.subcategory ? `${t.category} · ${t.subcategory}` : t.category))
+          .join(", ");
+      notifyFeedback("success", `Anggaran "${label}" untuk ${monthKey} tersimpan.`);
       clearBudgetDraft({
-        category: resolvedCategory,
-        subcategory: "",
+        category: effectiveTargets[0].category,
+        subcategory: effectiveTargets.length === 1 ? effectiveTargets[0].subcategory : "",
         limitAmount: "1500000",
         rollover: false,
       });
+      setSelectedTargets([]);
       setIsFixSpending(false);
       setBudgetName("");
       setEditingBudgetMode(false);
+      setEditingBudgetId(null);
       setShowAddPage(false);
       await loadBudgets(monthKey);
     } catch (err) {
@@ -244,16 +260,36 @@ export const Budgets: React.FC = () => {
   };
 
   if (catPickerOpen) {
+    const initialMulti: CategoryTarget[] =
+      selectedTargets.length > 0
+        ? selectedTargets
+        : category
+        ? [{ category, subcategory }]
+        : [];
     return (
       <CategoryPickerPage
-        title="Pilih Kategori"
+        title="Pilih Kategori / Subkategori"
         categories={catDetails}
         selectedCategory={category}
         selectedSubcategory={subcategory}
         allowSubcategories
+        multiSelect
+        selectedTargets={initialMulti}
+        onConfirmMultiple={(targets) => {
+          setSelectedTargets(targets);
+          if (targets[0]) {
+            setBudgetField("category", targets[0].category);
+            setBudgetField(
+              "subcategory",
+              targets.length === 1 ? targets[0].subcategory : ""
+            );
+          }
+          setCatPickerOpen(false);
+        }}
         onSelect={(catName, subName) => {
           setBudgetField("category", catName);
           setBudgetField("subcategory", subName);
+          setSelectedTargets([{ category: catName, subcategory: subName }]);
           setCatPickerOpen(false);
         }}
         onBack={() => setCatPickerOpen(false)}
@@ -373,7 +409,13 @@ export const Budgets: React.FC = () => {
                   />
                 </span>
                 <span className="truncate">
-                  {category === "__UNLISTED__"
+                  {selectedTargets.length > 1
+                    ? `${selectedTargets.length} kategori/subkategori dipilih`
+                    : selectedTargets.length === 1
+                    ? selectedTargets[0].subcategory
+                      ? `${selectedTargets[0].category} · ${selectedTargets[0].subcategory}`
+                      : selectedTargets[0].category
+                    : category === "__UNLISTED__"
                     ? "Others"
                     : subcategory
                     ? `${category} · ${subcategory}`
@@ -382,6 +424,36 @@ export const Budgets: React.FC = () => {
               </span>
               <ChevronRight className="h-4 w-4 shrink-0 text-slate-400" />
             </button>
+            {selectedTargets.length > 0 && (
+              <div className="mt-2 flex flex-wrap gap-1.5">
+                {selectedTargets.map((t) => {
+                  const key = `${t.category}::${t.subcategory}`;
+                  return (
+                    <span
+                      key={key}
+                      className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-0.5 text-[11px] font-semibold text-teal-800"
+                    >
+                      <span>{t.subcategory ? `${t.category} · ${t.subcategory}` : t.category}</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelectedTargets((prev) =>
+                            prev.filter(
+                              (x) =>
+                                !(x.category === t.category && x.subcategory === t.subcategory)
+                            )
+                          )
+                        }
+                        aria-label="Hapus pilihan"
+                        className="ml-0.5 hover:text-red-600"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  );
+                })}
+              </div>
+            )}
           </div>
           <div>
             <label className="mb-1 block text-xs font-semibold text-slate-700">
@@ -451,6 +523,8 @@ export const Budgets: React.FC = () => {
             type="button"
             onClick={() => {
               setEditingBudgetMode(false);
+              setEditingBudgetId(null);
+              setSelectedTargets([]);
               setIsFixSpending(false);
               setBudgetName("");
               setShowAddPage(true);
@@ -501,7 +575,11 @@ export const Budgets: React.FC = () => {
                         )}
                       </h3>
                       <div className="text-xs text-slate-500">
-                        {item.subcategory
+                        {item.targets && item.targets.length > 1
+                          ? `${item.targets
+                              .map((t) => (t.subcategory ? t.subcategory : t.category))
+                              .join(", ")} · `
+                          : item.subcategory
                           ? `${item.category} · ${item.subcategory} · `
                           : item.name && item.name !== item.category
                           ? `${item.category} · `
@@ -524,8 +602,14 @@ export const Budgets: React.FC = () => {
                       type="button"
                       onClick={() => {
                         setEditingBudgetMode(true);
+                        setEditingBudgetId(item.id);
                         setBudgetField("category", item.category);
                         setBudgetField("subcategory", item.subcategory || "");
+                        setSelectedTargets(
+                          item.targets && item.targets.length > 0
+                            ? item.targets
+                            : [{ category: item.category, subcategory: item.subcategory || "" }]
+                        );
                         setBudgetField("limitAmount", String(item.limit_amount));
                         setBudgetField("rollover", Boolean(item.rollover_enabled));
                         setIsFixSpending(Boolean(item.is_fix_spending));
@@ -594,6 +678,13 @@ export const Budgets: React.FC = () => {
                 key={u.category}
                 onClick={() => {
                   setEditingBudgetMode(false);
+                  setEditingBudgetId(null);
+                  setSelectedTargets([
+                    {
+                      category: categoryOptions.includes(u.category) ? u.category : "Others",
+                      subcategory: "",
+                    },
+                  ]);
                   setIsFixSpending(false);
                   setBudgetName("");
                   setBudgetField(

@@ -2,12 +2,60 @@
 
 from __future__ import annotations
 
+import json
 import re
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
 
 from app.database import DEFAULT_DB_PATH, get_connection, get_current_user_id, init_db, round_money, to_decimal
+
+
+def _normalize_targets(
+    category: str,
+    subcategory: str = "",
+    targets: list[dict[str, Any]] | None = None,
+) -> list[dict[str, str]]:
+    """Normalize and deduplicate budget target pairs (category, subcategory)."""
+    raw_list: list[dict[str, str]] = []
+    if targets:
+        for t in targets:
+            if not isinstance(t, dict):
+                continue
+            c = str(t.get("category") or "").strip()
+            s = str(t.get("subcategory") or "").strip()
+            if c:
+                raw_list.append({"category": c, "subcategory": s})
+    if not raw_list:
+        c = (category or "").strip()
+        s = (subcategory or "").strip()
+        if c:
+            raw_list.append({"category": c, "subcategory": s})
+    seen: set[tuple[str, str]] = set()
+    out: list[dict[str, str]] = []
+    for item in raw_list:
+        key = (item["category"], item["subcategory"])
+        if key not in seen:
+            seen.add(key)
+            out.append(item)
+    return out
+
+
+def _parse_targets_row(row: Any) -> list[dict[str, str]]:
+    raw_json = str(row["targets_json"] or "").strip() if "targets_json" in row.keys() else ""
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if isinstance(loaded, list):
+                norm = _normalize_targets("", "", loaded)
+                if norm:
+                    return norm
+        except (ValueError, TypeError):
+            pass
+    return _normalize_targets(
+        str(row["category"] or ""),
+        str(row["subcategory"] or "") if "subcategory" in row.keys() else "",
+    )
 
 MONTH_KEY_RE = re.compile(r"^\d{4}-(0[1-9]|1[0-2])$")
 
@@ -55,15 +103,19 @@ def upsert_category_budget(
     day_of_month: int = 1,
     is_fix_spending: bool = False,
     subcategory: str = "",
+    targets: list[dict[str, Any]] | None = None,
+    budget_id: int | None = None,
     db_path: Path | str | None = None,
 ) -> dict[str, Any]:
-    """Create or update a monthly budget limit (variable or fix spending) for a category/subcategory."""
+    """Create or update a monthly budget limit (variable or fix spending) for 1 or more category/subcategory targets."""
     resolved = db_path or DEFAULT_DB_PATH
     init_db(resolved)
-    clean_cat = (category or "").strip()
-    if not clean_cat:
+    norm_targets = _normalize_targets(category, subcategory, targets)
+    if not norm_targets:
         raise ValueError("Category cannot be empty.")
-    clean_sub = (subcategory or "").strip()
+    clean_cat = norm_targets[0]["category"]
+    clean_sub = norm_targets[0]["subcategory"] if len(norm_targets) == 1 else ""
+    targets_json = json.dumps(norm_targets, ensure_ascii=False)
     mk = validate_month_key(month_key)
     limit_val = float(limit_amount)
     if limit_val <= 0:
@@ -77,14 +129,74 @@ def upsert_category_budget(
 
     uid = get_current_user_id()
     with get_connection(resolved) as conn:
+        if budget_id is not None:
+            existing = conn.execute(
+                "SELECT id FROM category_budgets WHERE id = ? AND user_id = ?",
+                (int(budget_id), uid),
+            ).fetchone()
+            if existing is not None:
+                conn.execute(
+                    """
+                    UPDATE category_budgets
+                    SET category = ?, subcategory = ?, targets_json = ?, month_key = ?,
+                        limit_amount = ?, rollover_enabled = ?, name = ?, color = ?,
+                        period = ?, day_of_month = ?, is_fix_spending = ?
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (
+                        clean_cat,
+                        clean_sub,
+                        targets_json,
+                        mk,
+                        limit_val,
+                        int(bool(rollover_enabled)),
+                        clean_name,
+                        clean_color,
+                        clean_period,
+                        dom,
+                        int(bool(is_fix_spending)),
+                        int(budget_id),
+                        uid,
+                    ),
+                )
+                row = conn.execute(
+                    """
+                    SELECT id, category, COALESCE(subcategory, '') AS subcategory,
+                           COALESCE(targets_json, '') AS targets_json,
+                           month_key, limit_amount, rollover_enabled,
+                           COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
+                           COALESCE(period, 'MONTHLY') AS period,
+                           COALESCE(day_of_month, 1) AS day_of_month,
+                           COALESCE(is_fix_spending, 0) AS is_fix_spending
+                    FROM category_budgets
+                    WHERE id = ? AND user_id = ?
+                    """,
+                    (int(budget_id), uid),
+                ).fetchone()
+                return {
+                    "id": row["id"],
+                    "category": row["category"],
+                    "subcategory": str(row["subcategory"] or ""),
+                    "targets": _parse_targets_row(row),
+                    "month_key": row["month_key"],
+                    "limit_amount": float(row["limit_amount"]),
+                    "rollover_enabled": bool(row["rollover_enabled"]),
+                    "name": str(row["name"] or ""),
+                    "color": str(row["color"] or "#0F766E"),
+                    "period": str(row["period"] or "MONTHLY"),
+                    "day_of_month": int(row["day_of_month"] or 1),
+                    "is_fix_spending": bool(row["is_fix_spending"]),
+                }
+
         conn.execute(
             """
             INSERT INTO category_budgets (
-                user_id, category, subcategory, month_key, limit_amount, rollover_enabled,
+                user_id, category, subcategory, targets_json, month_key, limit_amount, rollover_enabled,
                 name, color, period, day_of_month, is_fix_spending
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, category, subcategory, month_key) DO UPDATE SET
+                targets_json = excluded.targets_json,
                 limit_amount = excluded.limit_amount,
                 rollover_enabled = excluded.rollover_enabled,
                 name = excluded.name,
@@ -97,6 +209,7 @@ def upsert_category_budget(
                 uid,
                 clean_cat,
                 clean_sub,
+                targets_json,
                 mk,
                 limit_val,
                 int(bool(rollover_enabled)),
@@ -110,6 +223,7 @@ def upsert_category_budget(
         row = conn.execute(
             """
             SELECT id, category, COALESCE(subcategory, '') AS subcategory,
+                   COALESCE(targets_json, '') AS targets_json,
                    month_key, limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
@@ -124,6 +238,7 @@ def upsert_category_budget(
         "id": row["id"],
         "category": row["category"],
         "subcategory": str(row["subcategory"] or ""),
+        "targets": _parse_targets_row(row),
         "month_key": row["month_key"],
         "limit_amount": float(row["limit_amount"]),
         "rollover_enabled": bool(row["rollover_enabled"]),
@@ -200,6 +315,7 @@ def get_monthly_budget_status(
         budget_rows = conn.execute(
             """
             SELECT id, category, COALESCE(subcategory, '') AS subcategory,
+                   COALESCE(targets_json, '') AS targets_json,
                    month_key, limit_amount, rollover_enabled,
                    COALESCE(name, '') AS name, COALESCE(color, '#0F766E') AS color,
                    COALESCE(period, 'MONTHLY') AS period,
@@ -275,7 +391,9 @@ def get_monthly_budget_status(
     for row in budget_rows:
         cat = str(row["category"])
         sub = str(row["subcategory"] or "")
-        budgeted_categories.add(cat)
+        row_targets = _parse_targets_row(row)
+        for t in row_targets:
+            budgeted_categories.add(t["category"])
         base_limit = to_decimal(row["limit_amount"])
         rollover_on = bool(row["rollover_enabled"])
 
@@ -286,7 +404,21 @@ def get_monthly_budget_status(
             rollover_amt = max(Decimal("0"), prev_limits[key] - prev_s)
 
         effective_limit = base_limit + rollover_amt
-        spent = curr_spend_sub.get(key, Decimal("0")) if sub else curr_spend_cat.get(cat, Decimal("0"))
+        # Sum unique (tx_cat, tx_sub) buckets matching ANY selected target
+        matched_spent = Decimal("0")
+        seen_buckets: set[tuple[str, str]] = set()
+        for r in curr_spend_rows:
+            tx_c = str(r["category"])
+            tx_s = str(r["subcategory"] or "")
+            if (tx_c, tx_s) in seen_buckets:
+                continue
+            if any(
+                t["category"] == tx_c and (not t["subcategory"] or t["subcategory"] == tx_s)
+                for t in row_targets
+            ):
+                seen_buckets.add((tx_c, tx_s))
+                matched_spent += to_decimal(r["total_spent"])
+        spent = matched_spent
         remaining = effective_limit - spent
         pct = (
             float((spent / effective_limit) * Decimal("100"))
@@ -306,6 +438,7 @@ def get_monthly_budget_status(
                 "id": row["id"],
                 "category": cat,
                 "subcategory": sub,
+                "targets": row_targets,
                 "month_key": mk,
                 "limit_amount": round_money(base_limit),
                 "rollover_enabled": rollover_on,
